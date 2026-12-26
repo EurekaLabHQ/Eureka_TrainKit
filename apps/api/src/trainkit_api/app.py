@@ -30,6 +30,7 @@ from .schemas import (
     DatasetBuildRequest,
     DatasetPathImportRequest,
     EvaluationRunRequest,
+    EvaluationRunResponse,
     ExperimentCreateRequest,
     ModelExportRequest,
     TrainingRunRequest,
@@ -95,7 +96,9 @@ def _outcome_payload(outcome: RunOutcome) -> dict[str, Any]:
         "run_id": outcome.run_id,
         "resumed_from": outcome.resumed_from,
         "metrics": json_safe(outcome.metrics),
-        "evaluation": outcome.evaluation.to_dict(),
+        # EvalLabResult exposes its report as a flat mapping. Preserve that
+        # public HTTP contract rather than duplicating matrix-sized details.
+        "evaluation": json_safe(outcome.evaluation.to_dict()),
         "training": {
             "history": json_safe(outcome.training.history),
             "events": [event.to_dict() for event in outcome.training.events],
@@ -461,7 +464,7 @@ def create_app(
         services: Services = request.app.state.services
         return services.manager.generate_report(experiment_id)
 
-    @app.post("/api/evaluation/runs")
+    @app.post("/api/evaluation/runs", response_model=EvaluationRunResponse)
     def evaluate_experiment(payload: EvaluationRunRequest, request: Request) -> dict[str, Any]:
         services: Services = request.app.state.services
         outcome = services.service.evaluate(
