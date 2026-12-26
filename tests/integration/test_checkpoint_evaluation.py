@@ -1,0 +1,118 @@
+"""CPU regressions for restoring classifiers from training checkpoints."""
+
+from pathlib import Path
+
+import pytest
+
+from trainkit.core.config import CoreConfig, ModelConfig
+from trainkit.core.interfaces import DatasetSplit, TrainingResult
+from trainkit.evaluation import EvalLabBackend
+from trainkit.experiments.service import TrainKitService
+from trainkit.models import PyTorchModelAdapter
+from trainkit.training import TrainingEngine
+from trainkit.training.checkpoints import load_checkpoint
+
+np = pytest.importorskip("numpy")
+
+
+def _config(model_type: str, hyperparameters: dict) -> CoreConfig:
+    return CoreConfig(
+        project={"name": "checkpoint-evaluation"},
+        dataset={
+            "name": "synthetic",
+            "source_type": "memory",
+            "source": "inline",
+            "target_column": "target",
+            "options": {
+                "records": [{"x": float(i), "y": float(i % 3), "target": i % 3} for i in range(30)]
+            },
+        },
+        model=ModelConfig(name=model_type, framework="pytorch", hyperparameters=hyperparameters),
+        training={"epochs": 1, "batch_size": 6, "random_state": 7},
+        hardware={"device": "cpu"},
+        evaluation={"metrics": ["accuracy"]},
+    )
+
+
+def test_mlp_evaluation_after_restart(tmp_path: Path) -> None:
+    torch = pytest.importorskip("torch")
+    workspace = tmp_path / "workspace"
+    service = TrainKitService(workspace)
+    config = _config("mlp", {"hidden_dims": [5]})
+    trained = service.start(config)
+
+    # Use a fresh service and the persisted checkpoint, not the in-memory model.
+    restored = TrainKitService(workspace).evaluate(trained.experiment_id)
+
+    assert restored.training.metadata["evaluation_only"]
+    assert restored.resumed_from is not None
+    assert restored.evaluation.metrics == trained.evaluation.metrics
+    for name, value in trained.training.model.state_dict().items():
+        torch.testing.assert_close(restored.training.model.state_dict()[name], value)
+
+
+@pytest.mark.parametrize("legacy_payload", [False, True])
+def test_cnn_checkpoint_restoration_and_evaluation(tmp_path: Path, legacy_payload: bool) -> None:
+    torch = pytest.importorskip("torch")
+    rng = np.random.default_rng(7)
+    features = rng.random((12, 2, 8, 8), dtype=np.float32)
+    labels = np.arange(12) % 3
+    params = {"hidden_channels": [4], "dropout": 0.1}
+    trained = TrainingEngine(
+        model_type="cnn",
+        framework="pytorch",
+        epochs=1,
+        batch_size=4,
+        device="cpu",
+        random_state=7,
+        checkpoint_dir=tmp_path,
+        model_params=params,
+    ).train(features, labels)
+    checkpoint = tmp_path / "final.pt"
+    payload = load_checkpoint(checkpoint)
+    assert payload["num_classes"] == payload["model_params"]["num_classes"] == 3
+    assert payload["in_channels"] == payload["model_params"]["in_channels"] == 2
+
+    if legacy_payload:
+        # The service also supports checkpoints with dimensions stored only
+        # in the nested config rather than duplicated at the top level.
+        payload["config"]["model_params"] = payload.pop("model_params")
+        payload.pop("num_classes")
+        payload.pop("in_channels")
+        torch.save(payload, checkpoint)
+
+    service = TrainKitService(tmp_path / "workspace")
+    config = _config("cnn", params)
+    adapter, model, _ = service._restore_for_evaluation(config, checkpoint)
+
+    for name, value in trained.model.state_dict().items():
+        torch.testing.assert_close(model.state_dict()[name], value)
+    original_adapter = PyTorchModelAdapter("cnn")
+    np.testing.assert_array_equal(
+        adapter.predict(model, features), original_adapter.predict(trained.model, features)
+    )
+    split = DatasetSplit(train=(features, labels), test=(features, labels))
+    evaluator = EvalLabBackend()
+    restored = evaluator.evaluate(adapter, TrainingResult(model=model), split, config.evaluation)
+    original = evaluator.evaluate(original_adapter, trained, split, config.evaluation)
+    assert restored.metrics == original.metrics
+
+
+@pytest.mark.parametrize(
+    ("model_type", "params", "explicit", "shape"),
+    [
+        ("mlp", {"input_dim": 2, "hidden_dims": [4]}, {"input_dim": 3}, (2, 3)),
+        ("cnn", {"in_channels": 1, "hidden_channels": [4]}, {"in_channels": 2}, (2, 2, 8, 8)),
+    ],
+)
+def test_adapter_explicit_dimensions_override_hyperparameters(
+    model_type: str, params: dict, explicit: dict, shape: tuple[int, ...]
+) -> None:
+    torch = pytest.importorskip("torch")
+    config = ModelConfig(name=model_type, hyperparameters={**params, "num_classes": 2})
+    adapter = PyTorchModelAdapter(model_type)
+
+    model = adapter.initialize(config, num_classes=3, **explicit)
+
+    assert model(torch.zeros(shape)).shape == (2, 3)
+    assert config.hyperparameters["num_classes"] == 2

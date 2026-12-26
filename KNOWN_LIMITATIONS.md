@@ -11,7 +11,6 @@ unfinished. See [TEST_REPORT.md](TEST_REPORT.md) for commands and reproductions 
 
 | Area | Limitation | Impact / required action |
 | --- | --- | --- |
-| PyTorch evaluation | Restoring an MLP/CNN checkpoint passes `num_classes` twice. | `trainkit evaluate` and API evaluation fail for PyTorch experiments. Fix restoration and add coverage. |
 | BCE loss | Default two-class MLP output is incompatible with `binary_cross_entropy`. | Training fails unless a special one-output configuration is supplied; validate and test the supported configuration. |
 | Target leakage | The service accepts the target column in explicit `feature_columns`. | Labels can become model inputs. Reject this configuration. |
 | CNN service input | The record encoder emits flat vectors, while the CNN trainer expects shaped image tensors or a square flat width. | CNN through CLI/API record workflows can fail even though it is listed by `model list`. Provide an image pipeline or reject it explicitly. |
@@ -33,6 +32,9 @@ unfinished. See [TEST_REPORT.md](TEST_REPORT.md) for commands and reproductions 
 - Scikit-learn resume is evaluation-only: native estimators are restored, not
   incrementally fitted. This behavior is documented in the CLI implementation but
   must not be presented as continued fitting.
+- PyTorch checkpoint evaluation is regression-tested on CPU for MLP via the
+  service and CLI, and CNN via the training engine and checkpoint restoration.
+  The record-based CNN input limitation above still applies.
 - PyTorch MLP/CNN support has been exercised on CPU with synthetic arrays. It has
   not been validated for every input shape, image format, loss, optimizer,
   scheduler, or accelerator combination.

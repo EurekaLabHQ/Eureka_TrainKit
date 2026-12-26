@@ -232,3 +232,20 @@ def test_pytorch_resume_continues_from_checkpoint(workspace: Path, tmp_path: Pat
     details = ExperimentManager(workspace).get_details(experiment_id)
     assert details["status"] == "completed"
     assert len(details["runs"]) == 2
+
+
+def test_pytorch_evaluate_from_checkpoint(workspace: Path, tmp_path: Path) -> None:
+    pytest.importorskip("numpy")
+    pytest.importorskip("torch")
+    data = _write_csv(tmp_path / "torch.csv")
+    config = _write_config(tmp_path / "torch.yaml", data, model="mlp")
+    assert runner.invoke(app, ["init", str(workspace)]).exit_code == 0
+
+    started = runner.invoke(app, ["train", "start", "--config", str(config)])
+    assert started.exit_code == 0, started.stderr
+    experiment_id = ExperimentManager(workspace).list()[0]["id"]
+
+    evaluated = runner.invoke(app, ["evaluate", experiment_id])
+    assert evaluated.exit_code == 0, evaluated.stderr
+    assert "accuracy:" in evaluated.stdout
+    assert ExperimentManager(workspace).get_details(experiment_id)["status"] == "completed"
