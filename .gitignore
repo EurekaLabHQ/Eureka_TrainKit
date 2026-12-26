@@ -1,22 +1,10 @@
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
 *.so
 .Python
 build/
-develop-eggs/
 dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share-python/
 *.egg-info/
 .installed.cfg
 *.egg
@@ -26,10 +14,16 @@ venv/
 .venv/
 env/
 
-# Testing
+# Testing and coverage
 .pytest_cache/
 .coverage
 htmlcov/
+.ruff_cache/
+
+# Node / frontend
+node_modules/
+apps/web/dist/
+*.tsbuildinfo
 
 # IDE
 .vscode/
@@ -41,10 +35,11 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
-# Projects
+# TrainKit workspaces and data
 *.db
 *.sqlite
 *.sqlite3
-# Experiment output data (not source code)
 workspace/
+.example-workspace/
 *.trainkit/
+artifacts/

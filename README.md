@@ -4,74 +4,76 @@ Lightweight, modular, end-to-end model training framework.
 
 **Build. Train. Evaluate. Improve.**
 
-## Features
+TrainKit supports traditional machine learning, deep learning, LLM fine-tuning,
+a web dashboard, and a command-line interface — all sharing one core engine.
 
-- Traditional Machine Learning (scikit-learn)
-- Deep Learning (PyTorch)
-- Large Language Models (Hugging Face Transformers, PEFT)
-- Model fine-tuning
-- Web Dashboard (planned)
-- Command-Line Interface
+## Repository layout
 
-## Architecture
+Monorepo organized as:
 
 ```
-┌─────────────────────────────────────┐
-│         CLI  /  Web Dashboard       │
-├─────────────────────────────────────┤
-│         Core Engine (shared)        │
-│  ├── Interfaces (Trainer, Dataset…) │
-│  ├── Config (Pydantic validation)   │
-│  ├── Registry (plugin discovery)    │
-│  └── Experiments (lifecycle)        │
-├─────────────────────────────────────┤
-│         Storage Layer               │
-│  ├── SQLite (metadata)              │
-│  └── Filesystem (artifacts)         │
-├─────────────────────────────────────┤
-│         Adapters                    │
-│  ├── Models (sklearn, torch, HF)    │
-│  ├── Datasets (CSV, HF, custom)     │
-│  └── Hardware (CPU, GPU, MPS)       │
-└─────────────────────────────────────┘
+apps/          Deployable applications (cli, api, web)
+packages/      Shared libraries (trainkit core engine)
+configs/       Example configs and JSON schemas
+examples/      Runnable examples and sample data
+tests/         unit / integration / e2e
+ docs/          Additional documentation
+scripts/       Developer utility scripts
 ```
 
-## Installation
+| Path | Contents | Status |
+| ---- | -------- | ------ |
+| `packages/trainkit` | Core engine: interfaces, config, registry, storage, experiments | Implemented |
+| `apps/cli` | Typer CLI (`etk`) | Implemented |
+| `apps/api` | FastAPI backend | Planned (Phase 3) |
+| `apps/web` | React + TypeScript + Tailwind dashboard shell | Scaffold only |
+| `packages/trainkit/{data,models,training,evaluation,hardware}` | Adapters and engines | Planned (Phase 2+) |
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for module responsibilities and
+dependency boundaries, and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)
+for the phase roadmap.
+
+## Quickstart
+
+Prerequisites: Python 3.10+, Node.js 20+ (for the web app).
 
 ```bash
+# Python: create a virtualenv and install the package with dev tools
+python -m venv .venv
+# Windows (Git Bash):
+. .venv/Scripts/activate
+# Linux/macOS:
+# . .venv/bin/activate
 pip install -e ".[dev]"
-```
 
-With optional extras:
-
-```bash
-# Deep learning support
-pip install -e ".[dl]"
-
-# Traditional ML support
-pip install -e ".[classic]"
-```
-
-## Usage
-
-```bash
-# Initialize a new project
-etk init my-project
-
-# List experiments
-etk experiments list
-```
-
-## Development
-
-```bash
-# Run tests
+# Run tests and linters
 pytest
+ruff check .
 
-# Run with coverage
-pytest --cov=eureka_trainkit
+# CLI
+etk --help
+etk init /path/to/workspace
+etk health
 ```
+
+Frontend (dashboard shell):
+
+```bash
+cd apps/web
+npm ci
+npm run dev        # start Vite dev server
+npm run build      # production build
+```
+
+Or bootstrap everything with `scripts/bootstrap.sh`.
+
+## Documentation
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — layers, module responsibilities, dependency rules
+- [SPECIFICATION.md](SPECIFICATION.md) — config schema, CLI commands, storage schema
+- [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) — phased roadmap and status
+- [CONTRIBUTING.md](CONTRIBUTING.md) — development workflow and standards
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).

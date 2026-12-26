@@ -1,0 +1,21 @@
+{
+  "name": "iris-classification",
+  "description": "Example: iris classification with a Hugging Face dataset source",
+  "dataset": {
+    "name": "iris",
+    "source_type": "hf",
+    "source": "uci-ml/iris",
+    "target_column": "species"
+  },
+  "training": {
+    "trainer": "sklearn-random-forest",
+    "evaluator": "accuracy",
+    "hyperparameters": {
+      "n_estimators": 100
+    },
+    "test_size": 0.2,
+    "random_state": 42,
+    "device": "cpu"
+  },
+  "tags": ["example", "classical-ml"]
+}

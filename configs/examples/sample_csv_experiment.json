@@ -1,0 +1,21 @@
+{
+  "name": "sample-csv-experiment",
+  "description": "Example: classification from a local CSV file (run from repo root)",
+  "dataset": {
+    "name": "sample",
+    "source_type": "csv",
+    "source": "examples/classical_ml/data/sample.csv",
+    "target_column": "target"
+  },
+  "training": {
+    "trainer": "sklearn-random-forest",
+    "evaluator": "accuracy",
+    "hyperparameters": {
+      "n_estimators": 50
+    },
+    "test_size": 0.25,
+    "random_state": 42,
+    "device": "cpu"
+  },
+  "tags": ["example", "classical-ml", "csv"]
+}

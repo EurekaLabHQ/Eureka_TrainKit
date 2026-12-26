@@ -1,0 +1,166 @@
+{
+  "$defs": {
+    "DatasetConfig": {
+      "description": "Configuration for a dataset source.",
+      "properties": {
+        "name": {
+          "description": "Dataset identifier",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "source_type": {
+          "description": "Where the data comes from",
+          "enum": [
+            "csv",
+            "json",
+            "hf",
+            "memory"
+          ],
+          "title": "Source Type",
+          "type": "string"
+        },
+        "source": {
+          "description": "Path, HF repo ID, or inline reference",
+          "title": "Source",
+          "type": "string"
+        },
+        "target_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Target column for supervised learning",
+          "title": "Target Column"
+        },
+        "feature_columns": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Explicit feature columns (None = all except target)",
+          "title": "Feature Columns"
+        }
+      },
+      "required": [
+        "name",
+        "source_type",
+        "source"
+      ],
+      "title": "DatasetConfig",
+      "type": "object"
+    },
+    "TrainingConfig": {
+      "description": "Configuration for a training run.",
+      "properties": {
+        "trainer": {
+          "description": "Trainer adapter name",
+          "minLength": 1,
+          "title": "Trainer",
+          "type": "string"
+        },
+        "evaluator": {
+          "description": "Evaluator adapter name",
+          "minLength": 1,
+          "title": "Evaluator",
+          "type": "string"
+        },
+        "hyperparameters": {
+          "additionalProperties": true,
+          "description": "Model-specific hyperparameters",
+          "title": "Hyperparameters",
+          "type": "object"
+        },
+        "test_size": {
+          "default": 0.2,
+          "description": "Fraction for test split",
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Test Size",
+          "type": "number"
+        },
+        "random_state": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 42,
+          "description": "Random seed for reproducibility",
+          "title": "Random State"
+        },
+        "device": {
+          "default": "auto",
+          "description": "Hardware device preference",
+          "enum": [
+            "auto",
+            "cpu",
+            "cuda",
+            "mps"
+          ],
+          "title": "Device",
+          "type": "string"
+        }
+      },
+      "required": [
+        "trainer",
+        "evaluator"
+      ],
+      "title": "TrainingConfig",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Top-level experiment configuration.\n\nValidates the full experiment spec before any training begins.",
+  "properties": {
+    "name": {
+      "description": "Experiment name",
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "description": {
+      "default": "",
+      "description": "Human-readable description",
+      "title": "Description",
+      "type": "string"
+    },
+    "dataset": {
+      "$ref": "#/$defs/DatasetConfig"
+    },
+    "training": {
+      "$ref": "#/$defs/TrainingConfig"
+    },
+    "tags": {
+      "description": "Free-form tags",
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "dataset",
+    "training"
+  ],
+  "title": "ExperimentConfig",
+  "type": "object"
+}
