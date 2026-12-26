@@ -37,7 +37,7 @@
 │  data         — DataHub + DataCleaner + DatasetBuilder│
 │  hardware     — runtime detection + CPU fallback       │
 │  models/training/evaluation                           │
-│               — model adapters + training engine; evaluation planned│
+│               — model adapters + training + EvalLab metrics       │
 └────────────────────┬─────────────────────────────┘
                      │ depends on
 ┌────────────────────▼─────────────────────────────┐
@@ -57,14 +57,14 @@
 | `core.errors` | Structured configuration, transition, adapter, and pipeline errors | Implemented |
 | `core.pipeline` | Explicit state machine, event reporting, local orchestrator | Implemented |
 | `core.registry` | Named plugin registry (`trainers`, `datasets`, `evaluators`) | Implemented |
-| `storage.sqlite` | Experiment/run/metric metadata in SQLite (raw `sqlite3`) | Implemented |
+| `storage.sqlite` | Experiment/run/metric/log/dataset/checkpoint metadata in SQLite (raw `sqlite3`) | Implemented |
 | `storage.filesystem` | Artifact storage under the workspace (checkpoints, logs) | Implemented |
-| `experiments.manager` | `ExperimentManager`: create/list/delete experiments, start/finish runs | Implemented |
+| `experiments.manager` | `ExperimentManager`: lifecycle, evaluation/log ingestion, dataset/checkpoint associations, history, comparisons, and reproducibility reports | Implemented |
 | `data` | DataHub (immutable import, inspection, validation, safe archives), DataCleaner (configurable cleaning, quality reports, processed versions), and DatasetBuilder (seeded train/validation/test splits, stratification, integrity, leakage checks, version tracking) | Implemented |
 | `data` (training adapter) | Dataset adapter loading and preprocessing for pipeline integrations | Planned |
 | `models` | Logistic regression, random forest, PyTorch MLP/CNN factories and adapters; HF/PEFT planned | Implemented for the training increment |
 | `training` | Unified engine, native sklearn fit, PyTorch loops, events, callbacks, early stopping, logs, checkpoints, seeding | Implemented (CPU integration tests) |
-| `evaluation` | Evaluation backend implementations and metrics | Planned |
+| `evaluation` | EvalLab accuracy/precision/recall/F1/confusion matrix, averaging strategies, and `EvalLabBackend` pipeline adapter | Implemented |
 | `hardware` | Runtime CPU/CUDA/ROCm/XPU/MPS detection, capability reports, core hardware adapter, and CPU fallback | Implemented; physical accelerator compatibility matrix pending |
 
 ### `apps/`
@@ -124,8 +124,10 @@ The existing experiment-registration flow remains available:
 ```
 ExperimentConfig → ExperimentManager.create() → SQLite experiments row
 ExperimentManager.start_run() → SQLite runs row
+ExperimentManager.record_evaluation(...) → experiment_metrics + experiment_logs
+ExperimentManager.associate_dataset/checkpoint(...) → association rows + copied artifacts
 ExperimentManager.finish_run(metrics) → run metrics + experiment status
-artifacts/ → model checkpoints, logs, reports (filesystem)
+artifacts/ → model checkpoints, dataset versions, logs, reports (filesystem)
 ```
 
 ## Storage schema

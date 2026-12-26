@@ -90,11 +90,26 @@ mocks; physical accelerator compatibility remains subject to hardware tests.
 minimal suite reports 222 passed and 1 skipped. Physical accelerator validation
 remains a separate Phase 6 activity.
 
+## EvalLab and Experiment Management increment (complete)
+
+- Dependency-light accuracy, precision, recall, F1, and confusion-matrix metrics
+- Binary, macro, micro, weighted, and per-class averaging with stable labels
+- `EvalLabBackend` implementation of the core `EvaluationBackend` contract
+- SQLite persistence for metric history, logs, dataset versions, and checkpoints
+- Training/evaluation ingestion, historical queries, comparisons, and artifact copying
+- JSON and Markdown reproducibility reports plus restart/persistence tests
+- [docs/evaluation.md](docs/evaluation.md)
+
+**Status: complete** — 9 new focused tests pass. System Python reports 236
+passed with the known unrelated ImageFolder test deselected; the minimal venv
+reports 230 passed and 1 skipped with the same deselection. The unfiltered
+system run has only that pre-existing ImageFolder metadata failure. No
+distributed execution was introduced.
+
 ## Phase 2 — Model and dataset adapters (remaining)
 
 - CSV dataset adapter implementing `DatasetAdapter`
-- Accuracy evaluator implementing `EvaluationBackend`
-- Register adapters in the plugin registry
+- Register EvalLab and other adapters in the plugin registry
 - `etk run CONFIG` command: validate config → train → evaluate → store metrics
 - End-to-end test with the sample CSV in `examples/classical_ml/data/`
 

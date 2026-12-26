@@ -1,6 +1,27 @@
-"""Evaluation package — PLANNED, not yet implemented.
+"""EvalLab classification metrics and pipeline integration."""
 
-Responsibility: metric computation (accuracy, F1, ROUGE, etc.). Implementations
-must satisfy ``trainkit.core.interfaces.Evaluator`` and register via
-``trainkit.core.registry`` under the ``evaluators`` category.
-"""
+from .backend import EvalLabBackend
+from .metrics import (
+    ClassificationMetrics,
+    EvalLab,
+    EvalLabEvaluator,
+    EvalLabResult,
+    accuracy_score,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+)
+
+__all__ = [
+    "ClassificationMetrics",
+    "EvalLab",
+    "EvalLabBackend",
+    "EvalLabEvaluator",
+    "EvalLabResult",
+    "accuracy_score",
+    "confusion_matrix",
+    "f1_score",
+    "precision_score",
+    "recall_score",
+]

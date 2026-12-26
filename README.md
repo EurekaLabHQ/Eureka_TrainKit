@@ -30,7 +30,8 @@ scripts/       Developer utility scripts
 | `apps/cli` | Typer CLI (`etk`, incl. `etk data`) | Implemented |
 | `apps/api` | FastAPI backend | Planned (Phase 3) |
 | `apps/web` | React + TypeScript + Tailwind dashboard shell | Scaffold only |
-| `packages/trainkit/{models,evaluation}` | Model adapters and evaluation backends | Models implemented for the training increment; evaluation planned |
+| `packages/trainkit/models` | Scikit-learn and PyTorch model adapters | Implemented for the training increment |
+| `packages/trainkit/evaluation` | EvalLab classification metrics and pipeline adapter | Implemented |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for module responsibilities and
 dependency boundaries, and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)
@@ -97,6 +98,10 @@ Training engine example (requires the `classic` extra; PyTorch path uses `dl`):
 python examples/training/run_training.py
 ```
 
+EvalLab and persistent experiment history are available through the Python API;
+see [docs/evaluation.md](docs/evaluation.md) for metrics, averaging, artifact
+associations, comparisons, and reproducibility reports.
+
 ## Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — layers, module responsibilities, dependency rules
@@ -106,6 +111,7 @@ python examples/training/run_training.py
 - [docs/data.md](docs/data.md) — DataHub, DataCleaner, and DatasetBuilder guide
 - [docs/hardware.md](docs/hardware.md) — runtime hardware detection and fallback
 - [docs/training.md](docs/training.md) — training paths, events, callbacks, and checkpoints
+- [docs/evaluation.md](docs/evaluation.md) — EvalLab metrics and experiment history/reports
 
 ## License
 

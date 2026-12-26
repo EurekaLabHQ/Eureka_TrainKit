@@ -98,8 +98,26 @@ class TrainingResult:
 class EvaluationResult:
     """Metrics and optional details returned by an evaluation backend."""
 
-    metrics: dict[str, float]
+    metrics: dict[str, Any]
     details: dict[str, Any] = field(default_factory=dict)
+
+    def __getitem__(self, key: str) -> Any:
+        if key in {"metrics", "details"}:
+            return getattr(self, key)
+        if key in self.metrics:
+            return self.metrics[key]
+        if key in self.details:
+            return self.details[key]
+        raise KeyError(key)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"metrics": dict(self.metrics), "details": dict(self.details)}
 
 
 @dataclass(frozen=True)

@@ -215,6 +215,22 @@ checkpoint directory. Checkpoint loading is restricted to trusted local files.
 See [docs/training.md](docs/training.md) for input forms, callback hooks,
 scheduler options, restoration helpers, and limitations.
 
+## EvalLab and experiment history
+
+`trainkit.evaluation.EvalLab` provides dependency-light classification metrics:
+accuracy, precision, recall, F1, and a labeled confusion matrix. It supports
+`binary`, `macro`, `micro`, `weighted`, and per-class (`none`) averaging. The
+result exposes `metrics`, `details`, `labels`, `per_class`, and
+`confusion_matrix`, plus mapping-style access. `EvalLabBackend` adapts it to the
+core `EvaluationBackend` pipeline contract.
+
+`ExperimentManager` persists evaluation metrics and structured logs in SQLite,
+tracks dataset versions and checkpoints, and copies source artifacts into the
+experiment's local artifact directory without modifying originals. It provides
+historical queries, experiment comparisons, training-result ingestion, and JSON
+or Markdown reproducibility reports. See [docs/evaluation.md](docs/evaluation.md)
+for examples and averaging semantics.
+
 ## Pipeline lifecycle
 
 `PipelineState` values are uppercase:
@@ -293,10 +309,10 @@ Database: `<workspace>/trainkit.db` (SQLite, foreign keys on).
 | `name` | TEXT | not null |
 | `description` | TEXT | default `''` |
 | `config_json` | TEXT | full serialized `ExperimentConfig` |
-| `status` | TEXT | `pending` \| `running` \| `completed` \| `failed` |
+| `status` | TEXT | `pending` \| `running` \| `completed` \| `failed` \| `cancelled` |
 | `created_at` | TEXT | ISO-8601 UTC |
 | `updated_at` | TEXT | ISO-8601 UTC |
-| `completed_at` | TEXT | null until completed/failed |
+| `completed_at` | TEXT | null until completed/failed/cancelled |
 
 ### `runs`
 
@@ -304,13 +320,25 @@ Database: `<workspace>/trainkit.db` (SQLite, foreign keys on).
 | ------ | ---- | ----- |
 | `id` | TEXT | primary key (UUID) |
 | `experiment_id` | TEXT | FK → experiments.id |
-| `status` | TEXT | `running` \| `completed` \| `failed` |
+| `status` | TEXT | `running` \| `completed` \| `failed` \| `cancelled` |
 | `metrics_json` | TEXT | default `'{}'` |
 | `started_at` | TEXT | ISO-8601 UTC |
 | `finished_at` | TEXT | null while running |
 | `error` | TEXT | null on success |
 
 Index: `idx_runs_experiment` on `runs(experiment_id)`.
+
+### Evaluation and associations
+
+| Table | Purpose |
+| --- | --- |
+| `experiment_metrics` | Metric name, JSON value, timestamp, and optional run ID |
+| `experiment_logs` | Level, message, structured JSON data, timestamp, and optional run ID |
+| `experiment_datasets` | Dataset name/version, source/artifact paths, and metadata |
+| `experiment_checkpoints` | Checkpoint name/path, run ID, epoch, step, and metadata |
+
+These tables are created with `IF NOT EXISTS`; opening an older database adds
+the tables without removing existing experiment or run records.
 
 ### Artifacts
 
