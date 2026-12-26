@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import io
 import json
+import struct
+import sys
 import tarfile
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -17,14 +20,29 @@ from trainkit.data import (
     DataSafetyError,
     DataValidationError,
     UnsupportedFormatError,
+    images,
 )
 
-# Minimal valid 1x1 PNG used for ImageFolder tests.
-PNG_BYTES = bytes.fromhex(
-    "89504e470d0a1a0a0000000d49484452000000010000000108060000"
-    "001f15c4890000000d49444154789c6360000002000100"
-    "05fe01930a9d240000000049454e44ae426082"
-)
+
+def _png_chunk(kind: bytes, payload: bytes, *, corrupt_checksum: bool = False) -> bytes:
+    checksum = zlib.crc32(kind + payload) & 0xFFFFFFFF
+    if corrupt_checksum:
+        checksum ^= 1
+    return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", checksum)
+
+
+def _png_bytes(*, corrupt_idat_checksum: bool = False) -> bytes:
+    """Return a deterministic, valid 1x1 RGBA PNG without a binary fixture."""
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)
+    pixels = zlib.compress(b"\x00\x00\x00\x00\xff")
+    return b"".join(
+        (
+            b"\x89PNG\r\n\x1a\n",
+            _png_chunk(b"IHDR", header),
+            _png_chunk(b"IDAT", pixels, corrupt_checksum=corrupt_idat_checksum),
+            _png_chunk(b"IEND", b""),
+        )
+    )
 
 
 def _write(path: Path, content: str) -> Path:
@@ -33,9 +51,9 @@ def _write(path: Path, content: str) -> Path:
     return path
 
 
-def _write_image(path: Path, content: bytes = PNG_BYTES) -> Path:
+def _write_image(path: Path, content: bytes | None = None) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(content)
+    path.write_bytes(_png_bytes() if content is None else content)
     return path
 
 
@@ -149,6 +167,37 @@ def test_import_image_folder(hub: DataHub, tmp_path: Path) -> None:
     assert first["height"] == 1
     assert first["format"] == "PNG"
     assert len(first["sha256"]) == 64
+
+
+def test_inspect_image_uses_pillow_verification(tmp_path: Path) -> None:
+    pytest.importorskip("PIL")
+    image_path = _write_image(tmp_path / "image.png")
+
+    info = images.inspect_image(image_path)
+
+    assert info == {"format": "PNG", "width": 1, "height": 1, "mode": "RGBA"}
+
+
+def test_inspect_image_rejects_bad_idat_checksum_with_pillow(tmp_path: Path) -> None:
+    pytest.importorskip("PIL")
+    image_path = _write_image(tmp_path / "corrupt.png", _png_bytes(corrupt_idat_checksum=True))
+
+    with pytest.raises(ValueError, match="Invalid image"):
+        images.inspect_image(image_path)
+
+
+def test_inspect_image_falls_back_without_pillow(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    image_path = _write_image(tmp_path / "image.png")
+    monkeypatch.setitem(sys.modules, "PIL", None)
+
+    assert images.inspect_image(image_path) == {
+        "format": "PNG",
+        "width": 1,
+        "height": 1,
+        "mode": None,
+    }
 
 
 def test_import_directory_with_single_csv(hub: DataHub, tmp_path: Path) -> None:
