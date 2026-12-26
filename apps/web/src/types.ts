@@ -139,15 +139,7 @@ export interface EvaluationResponse {
   run_id: string;
   resumed_from: string | null;
   metrics: Record<string, unknown>;
-  evaluation: {
-    metrics?: Record<string, unknown>;
-    details?: Record<string, unknown>;
-    average?: string;
-    labels?: string[];
-    confusion_matrix?: number[][];
-    per_class?: Record<string, Record<string, number>>;
-    [key: string]: unknown;
-  };
+  evaluation: EvaluationReport;
   training: {
     history: Array<Record<string, unknown>>;
     events: TrainingEvent[];
@@ -155,6 +147,16 @@ export interface EvaluationResponse {
     epochs: number;
     steps: number;
   };
+}
+
+export type EvaluationLabel = string | number | boolean | null;
+
+export interface EvaluationReport {
+  average?: string | null;
+  labels?: EvaluationLabel[];
+  confusion_matrix?: number[][] | null;
+  per_class?: Record<string, Record<string, number>> | null;
+  [key: string]: unknown;
 }
 
 export interface EvaluationHistory {
