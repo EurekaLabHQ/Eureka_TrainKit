@@ -276,26 +276,50 @@ A runnable example is in `examples/core_engine/run_pipeline.py`.
 
 ## CLI specification
 
-Command: `etk` (entry point `trainkit_cli.app:app`).
-Workspace resolution: `ETK_WORKSPACE` environment variable, default `.`.
+The official command is `trainkit` (entry point `trainkit_cli.app:app`). The
+legacy `etk` entry point and plural `experiments` group remain available for
+compatibility. Workspace resolution is `--workspace`, `TRAINKIT_WORKSPACE`,
+`ETK_WORKSPACE`, then the current directory. The Typer application is a thin
+presentation layer over `trainkit.experiments.service.TrainKitService`; it does
+not duplicate data preparation, training, evaluation, or export logic.
 
 | Command | Description |
 | ------- | ----------- |
-| `etk init PATH` | Create a workspace (SQLite DB + artifacts dir) at PATH |
-| `etk health` | Check metadata and artifact storage; exit 1 on failure |
-| `etk experiments list [--status S]` | List experiments, newest first |
-| `etk experiments show ID` | Show experiment details and run count |
-| `etk experiments delete ID [--yes]` | Delete an experiment (asks unless `--yes`) |
-| `etk data import SOURCE [--name N] [--format F] [--hub DIR]` | Import a file, directory, or archive as a new immutable dataset |
-| `etk data list [--hub DIR]` | List datasets in the hub |
-| `etk data show ID [--hub DIR]` | Show dataset metadata and processed versions |
-| `etk data validate SOURCE [--format F]` | Validate a source read-only; exit 1 when invalid |
-| `etk data inspect SOURCE [--format F]` | Inspect fields, types, labels, and preview read-only |
-| `etk data clean ID [--config FILE] [--validate-only] [--hub DIR]` | Clean into a new processed version, or project changes only |
+| `trainkit init PATH` | Create a workspace (SQLite DB + artifacts dir) at PATH |
+| `trainkit health` | Check metadata and artifact storage; exit 1 on failure |
+| `trainkit data import SOURCE [--name N] [--format F] [--hub DIR]` | Import a file, directory, or archive as a new immutable dataset |
+| `trainkit data list [--hub DIR]` | List datasets in the hub |
+| `trainkit data show ID [--hub DIR]` | Show dataset metadata and processed versions |
+| `trainkit data validate [SOURCE] [--format F]` | Validate one source read-only, or all imported datasets when omitted |
+| `trainkit data inspect SOURCE [--format F]` | Inspect fields, types, labels, and preview read-only |
+| `trainkit data clean ID [--config FILE] [--validate-only] [--hub DIR]` | Clean into a new processed version, or project changes only |
+| `trainkit dataset build [ID] [--source PATH] [--config FILE]` | Build reproducible train/validation/test splits |
+| `trainkit hardware detect [--device DEVICE]` | Report actual runtime capabilities and CPU fallback |
+| `trainkit model list` | List models supported by the shared training engine |
+| `trainkit train start --config CONFIG.yaml` | Validate, train, evaluate, and persist an experiment |
+| `trainkit train resume EXPERIMENT_ID [--checkpoint NAME]` | Resume or restore a persisted checkpoint |
+| `trainkit experiment list [--status S]` | List experiments, newest first |
+| `trainkit experiment show ID` | Show configuration, metrics, runs, logs, and associations |
+| `trainkit experiment delete ID [--yes]` | Delete experiment metadata |
+| `trainkit evaluate EXPERIMENT_ID [--checkpoint NAME]` | Evaluate a persisted checkpoint |
+| `trainkit model export EXPERIMENT_ID [--output PATH]` | Export a persisted checkpoint locally |
 
-Data hub resolution: `--hub` option, `ETK_DATA_HUB` environment variable,
-default `./data_hub`. See [docs/data.md](docs/data.md) for formats, the
+`train start` accepts canonical `CoreConfig` YAML and legacy `ExperimentConfig`
+YAML. Data hub resolution is `--hub`, `TRAINKIT_DATA_HUB`, `ETK_DATA_HUB`, then
+`<workspace>/data_hub`. See [docs/data.md](docs/data.md) for formats, the
 cleaning config schema, and safety limits.
+
+Commands emit human-readable summaries and structured errors with stable codes,
+messages, optional stages, and details. Commands with `--json` provide
+machine-readable output. Exit code 0 indicates success, 1 indicates a validation
+or runtime failure, and 2 indicates command-line usage error.
+
+PyTorch resume restores model, optimizer, scheduler, RNG, epoch, and step state
+through the core engine and runs additional epochs. Native scikit-learn
+estimators do not support incremental fitting; resume restores the estimator and
+performs a persisted evaluation instead. The CLI evaluation service currently
+supports classification metrics; regression remains available through the Python
+`TrainingEngine` API.
 
 ## Storage schema
 

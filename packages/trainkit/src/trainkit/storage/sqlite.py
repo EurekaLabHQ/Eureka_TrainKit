@@ -510,8 +510,8 @@ class SQLiteStorage:
                    ON CONFLICT (experiment_id, name) DO UPDATE SET
                        run_id = excluded.run_id,
                        path = excluded.path,
-                       epoch = excluded.epoch,
-                       step = excluded.step,
+                       epoch = COALESCE(excluded.epoch, experiment_checkpoints.epoch),
+                       step = COALESCE(excluded.step, experiment_checkpoints.step),
                        metadata_json = excluded.metadata_json""",
                 (
                     experiment_id,

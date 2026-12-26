@@ -330,13 +330,24 @@ class ExperimentManager:
                 run_id=run_id,
                 data=event.to_dict(),
             )
+        checkpoint_events = {
+            str(event.details.get("path")): event
+            for event in result.events
+            if event.event_type == "checkpoint_saved" and event.details.get("path")
+        }
         for checkpoint in result.checkpoints:
             checkpoint_path = Path(checkpoint)
+            event = checkpoint_events.get(str(checkpoint)) or checkpoint_events.get(
+                str(checkpoint_path)
+            )
+            final_record = result.history[-1] if result.history else {}
             self.associate_checkpoint(
                 experiment_id,
                 checkpoint_path.name,
                 checkpoint_path,
                 run_id=run_id,
+                epoch=event.epoch if event is not None else final_record.get("epoch"),
+                step=event.step if event is not None else final_record.get("step"),
                 metadata=result.metadata,
             )
         return self.get_details(experiment_id) or {}

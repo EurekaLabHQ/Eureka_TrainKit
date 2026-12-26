@@ -34,6 +34,7 @@ dev = [
 ]
 
 [project.scripts]
+trainkit = "trainkit_cli.app:app"
 etk = "trainkit_cli.app:app"
 
 [tool.hatch.build.targets.wheel]

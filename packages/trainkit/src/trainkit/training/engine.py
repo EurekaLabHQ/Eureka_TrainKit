@@ -320,6 +320,7 @@ class TrainingEngine:
         checkpoint_dir: str | Path | None = None,
         log_file: str | Path | None = None,
         hardware: HardwareContext | str | None = None,
+        resume_payload: Mapping[str, Any] | None = None,
         **kwargs: Any,
     ) -> TrainingResult:
         """Train on features/targets and return a unified ``TrainingResult``.
@@ -381,12 +382,23 @@ class TrainingEngine:
                 callbacks=run_callbacks,
                 listeners=self.listeners,
             )
+        if framework == "sklearn":
+            if resume_payload is not None:
+                raise ValueError("Native scikit-learn estimators do not support incremental resume")
+            return trainer.train(
+                initialized,
+                features,
+                labels,
+                validation_data=validation_pair,
+                model_type=model_type,
+            )
         return trainer.train(
             initialized,
             features,
             labels,
             validation_data=validation_pair,
             model_type=model_type,
+            resume_payload=resume_payload,
         )
 
     fit = train

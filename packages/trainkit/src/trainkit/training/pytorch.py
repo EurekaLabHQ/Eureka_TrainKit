@@ -17,6 +17,7 @@ from ..core.interfaces import (
 )
 from ..models.common import unique_values
 from ..models.pytorch import require_torch
+from .checkpoints import restore_random_state, restore_torch_checkpoint
 from .config import TrainingEngineConfig
 from .errors import TrainingError
 from .runtime import EventListener, TrainingRun
@@ -265,6 +266,7 @@ class PyTorchTrainer:
         *,
         validation_data: tuple[Any, Any] | None = None,
         model_type: str = "mlp",
+        resume_payload: Mapping[str, Any] | None = None,
     ) -> TrainingResult:
         try:
             torch = require_torch()
@@ -293,7 +295,7 @@ class PyTorchTrainer:
                 )
             if x_train.shape[0] == 0 or x_train.shape[0] != y_train.shape[0]:
                 raise ValueError("Training features and targets must have the same non-zero length")
-            if x_validation is not None and x_validation.shape[0] != y_validation.shape[0]:
+            if x_validation is not None and len(x_validation) != len(y_validation):
                 raise ValueError("Validation features and targets must have the same length")
 
             x_validation_tensor = (
@@ -303,7 +305,7 @@ class PyTorchTrainer:
             )
             dataset = torch.utils.data.TensorDataset(x_train, y_train)
             generator = None
-            if self.config.random_state is not None:
+            if self.config.random_state is not None and resume_payload is None:
                 generator = torch.Generator().manual_seed(self.config.random_state)
             loader = torch.utils.data.DataLoader(
                 dataset,
@@ -326,6 +328,15 @@ class PyTorchTrainer:
             criterion, loss_name = _make_loss(torch, self.config.loss, self.config.loss_params)
             optimizer = _make_optimizer(torch, self.config, model)
             scheduler = _make_scheduler(torch, self.config, optimizer)
+            start_epoch = 0
+            global_step = 0
+            if resume_payload is not None:
+                restore_torch_checkpoint(
+                    resume_payload, model, optimizer=optimizer, scheduler=scheduler
+                )
+                restore_random_state(resume_payload.get("random_state", {}))
+                start_epoch = int(resume_payload.get("epoch", 0))
+                global_step = int(resume_payload.get("step", 0))
             self.run.emit(
                 "train_started",
                 details={
@@ -337,9 +348,8 @@ class PyTorchTrainer:
                 hook="on_train_begin",
             )
 
-            global_step = 0
-            completed_epochs = 0
-            for epoch in range(1, self.config.epochs + 1):
+            completed_epochs = start_epoch
+            for epoch in range(start_epoch + 1, start_epoch + self.config.epochs + 1):
                 if self.run.stop_training:
                     break
                 self.run.emit("epoch_started", epoch=epoch, step=global_step, hook="on_epoch_begin")
@@ -493,6 +503,11 @@ class PyTorchTrainer:
                     if self.run.early_stopping is not None
                     else completed_epochs,
                     "device": device,
+                    "resumed": resume_payload is not None,
+                    "resumed_from_epoch": start_epoch if resume_payload is not None else None,
+                    "resumed_from_step": int(resume_payload.get("step", 0))
+                    if resume_payload is not None
+                    else None,
                 },
             )
         except Exception as exc:

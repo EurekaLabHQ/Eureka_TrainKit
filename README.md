@@ -27,7 +27,7 @@ scripts/       Developer utility scripts
 | `packages/trainkit/data` | DataHub, DataCleaner, and DatasetBuilder: local data, splitting, versions | Implemented |
 | `packages/trainkit/hardware` | Runtime CPU/CUDA/ROCm/XPU detection and CPU fallback | Implemented (mocked accelerator tests) |
 | `packages/trainkit/training` | Scikit-learn and PyTorch training, events, callbacks, logs, checkpoints | Implemented (CPU integration tests) |
-| `apps/cli` | Typer CLI (`etk`, incl. `etk data`) | Implemented |
+| `apps/cli` | Official Typer CLI (`trainkit`; legacy `etk` alias) | Implemented |
 | `apps/api` | FastAPI backend | Planned (Phase 3) |
 | `apps/web` | React + TypeScript + Tailwind dashboard shell | Scaffold only |
 | `packages/trainkit/models` | Scikit-learn and PyTorch model adapters | Implemented for the training increment |
@@ -54,10 +54,11 @@ pip install -e ".[dev]"
 pytest
 ruff check .
 
-# CLI
-etk --help
-etk init /path/to/workspace
-etk health
+# Official CLI
+trainkit --help
+trainkit init /path/to/workspace
+trainkit --workspace /path/to/workspace health
+# Legacy alias remains available: etk --help
 ```
 
 Frontend (dashboard shell):
@@ -77,12 +78,29 @@ Core engine example (YAML configuration + local pipeline events):
 python examples/core_engine/run_pipeline.py
 ```
 
+Official CLI workflow:
+
+```bash
+trainkit data import ./dataset.csv
+trainkit data validate
+trainkit dataset build
+trainkit hardware detect
+trainkit model list
+trainkit train start --config config.yaml
+trainkit experiment list
+trainkit evaluate EXPERIMENT_ID
+trainkit model export EXPERIMENT_ID
+```
+
+See [apps/cli/README.md](apps/cli/README.md) for workspace selection, all
+commands, configuration, progress output, exit codes, and resume semantics.
+
 DataHub / DataCleaner example (local dataset import, inspection, cleaning):
 
 ```bash
 python examples/data_hub/run_data_hub.py
-etk data import examples/data_hub/data/people.csv
-etk data clean <dataset_id> --config examples/data_hub/cleaning/standard.yaml
+trainkit data import examples/data_hub/data/people.csv
+trainkit data clean <dataset_id> --config examples/data_hub/cleaning/standard.yaml
 ```
 
 DatasetBuilder and hardware detection examples:

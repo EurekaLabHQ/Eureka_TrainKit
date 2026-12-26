@@ -60,6 +60,7 @@
 | `storage.sqlite` | Experiment/run/metric/log/dataset/checkpoint metadata in SQLite (raw `sqlite3`) | Implemented |
 | `storage.filesystem` | Artifact storage under the workspace (checkpoints, logs) | Implemented |
 | `experiments.manager` | `ExperimentManager`: lifecycle, evaluation/log ingestion, dataset/checkpoint associations, history, comparisons, and reproducibility reports | Implemented |
+| `experiments.service` | `TrainKitService`: shared configuration normalization, data preparation, training/evaluation orchestration, checkpoint resume, export, and dataset builds for apps | Implemented |
 | `data` | DataHub (immutable import, inspection, validation, safe archives), DataCleaner (configurable cleaning, quality reports, processed versions), and DatasetBuilder (seeded train/validation/test splits, stratification, integrity, leakage checks, version tracking) | Implemented |
 | `data` (training adapter) | Dataset adapter loading and preprocessing for pipeline integrations | Planned |
 | `models` | Logistic regression, random forest, PyTorch MLP/CNN factories and adapters; HF/PEFT planned | Implemented for the training increment |
@@ -71,7 +72,7 @@
 
 | App | Responsibility | Status |
 | --- | -------------- | ------ |
-| `apps/cli` | `etk` command: init workspace, list/show/delete experiments, health | Implemented |
+| `apps/cli` | Official `trainkit` command plus legacy `etk`: data, dataset, hardware, model, train, experiment, and evaluate workflows | Implemented |
 | `apps/api` | HTTP API over the core engine for the dashboard | Planned (Phase 3) |
 | `apps/web` | React dashboard shell (Vite + TS + Tailwind) | Scaffold |
 
@@ -87,17 +88,19 @@ Enforced by convention and CI review; imports are checked in PRs.
    experiments, ML libraries, FastAPI, or React.
 3. **`storage` is stdlib-only.** `trainkit.storage` uses `sqlite3` and
    `pathlib`; no ML or web dependencies.
-4. **`experiments` sits on core + storage.** It orchestrates metadata but
-   contains no model logic.
+4. **`experiments` separates metadata from workflows.** `ExperimentManager`
+   sits on core + storage; `TrainKitService` orchestrates local data, training,
+   evaluation, and artifact workflows without depending on an app frontend.
 5. **Adapters depend on core interfaces.** Pipeline adapters implement
    `core.interfaces`; optional plugins can register in `core.registry`. Heavy
    ML dependencies (torch, transformers, sklearn) live behind optional extras
    (`[dl]`, `[classic]`) and are imported lazily inside adapter modules. The
    runtime hardware detector does not require PyTorch for CPU fallback.
 6. **No circular imports.** Dependency direction is strictly:
-   `apps → experiments → {core, storage} ← adapters → core`.
-7. **CLI contains no business logic.** Commands delegate to core services such
-   as `ExperimentManager`, `DataHub`, `DataCleaner`, and `HardwareDetector`.
+   `apps → experiments.service → {core, storage, data, training, evaluation, models}`;
+   `ExperimentManager` remains core + storage, and adapters depend on core.
+7. **CLI contains no business logic.** Commands delegate to `TrainKitService`,
+   `ExperimentManager`, `DataHub`, `DataCleaner`, and `HardwareDetector`.
 8. **Pipeline execution is local and synchronous.** The orchestrator does not
    require a worker queue, network service, or distributed runtime.
 
@@ -117,6 +120,16 @@ PipelineOrchestrator
         │
         ▼
 PipelineEvent stream + PipelineResult + structured errors
+```
+
+The official CLI uses the shared application service for end-to-end workflows:
+
+```
+YAML / CoreConfig → TrainKitService
+  → DatasetBuilder / record encoding
+  → TrainingEngine + hardware adapter
+  → EvalLabBackend
+  → ExperimentManager (SQLite + artifacts)
 ```
 
 The existing experiment-registration flow remains available:

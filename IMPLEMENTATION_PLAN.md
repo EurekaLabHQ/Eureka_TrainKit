@@ -106,12 +106,30 @@ reports 230 passed and 1 skipped with the same deselection. The unfiltered
 system run has only that pre-existing ImageFolder metadata failure. No
 distributed execution was introduced.
 
+## Official CLI and shared service increment (complete)
+
+- Official `trainkit` Typer entry point with `data`, `dataset`, `model`,
+  `hardware`, `train`, `experiment`, and `evaluate` workflows
+- Legacy `etk` entry point and plural `experiments` group preserved
+- `TrainKitService` owns configuration normalization, data preparation,
+  training/evaluation orchestration, checkpoint restore, export, and dataset
+  builds; the CLI only formats output and handles errors
+- PyTorch checkpoint resume restores weights, optimizer/scheduler/RNG state,
+  epoch, and step; scikit-learn resume explicitly performs restored-estimator
+  evaluation rather than claiming incremental fitting
+- Official CLI reference in [apps/cli/README.md](apps/cli/README.md) and
+  end-to-end command/workflow tests
+
+**Status: complete** — 9 official CLI tests pass. System Python reports 245
+passed with the known unrelated ImageFolder test deselected; the minimal venv
+reports 235 passed and 5 skipped with the same deselection. The unfiltered
+system run has only that pre-existing ImageFolder metadata failure. No
+distributed execution was introduced.
+
 ## Phase 2 — Model and dataset adapters (remaining)
 
-- CSV dataset adapter implementing `DatasetAdapter`
+- CSV dataset adapter implementing `DatasetAdapter` for pipeline integrations
 - Register EvalLab and other adapters in the plugin registry
-- `etk run CONFIG` command: validate config → train → evaluate → store metrics
-- End-to-end test with the sample CSV in `examples/classical_ml/data/`
 
 ## Phase 3 — HTTP API
 

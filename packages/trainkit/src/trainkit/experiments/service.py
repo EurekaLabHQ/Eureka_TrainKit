@@ -1,0 +1,833 @@
+"""Shared application service for local CLI and API workflows.
+
+The service owns configuration normalization, local record preparation,
+training/evaluation orchestration, checkpoint restoration, and model export.
+Typer commands should call this service rather than implementing ML workflows.
+"""
+
+from __future__ import annotations
+
+import shutil
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import ValidationError
+
+from ..core.config import (
+    ConfigLoader,
+    CoreConfig,
+    ExperimentConfig,
+    ModelConfig,
+    ProjectConfig,
+)
+from ..core.errors import AdapterError, ConfigError
+from ..core.interfaces import (
+    DatasetSplit,
+    EvaluationResult,
+    TrainingEvent,
+    TrainingResult,
+)
+from ..data.builder import DatasetBuilder, DatasetBuildResult, SplitRatios
+from ..data.errors import DataValidationError
+from ..data.formats import format_from_extension, read_dataset
+from ..data.hub import DataHub
+from ..data.models import DataFormat, DataLimits, DatasetData
+from ..evaluation import EvalLabBackend
+from ..hardware import RuntimeHardwareAdapter
+from ..models.pytorch import PyTorchModelAdapter
+from ..models.sklearn import SklearnModelAdapter
+from ..training import TrainingEngine
+from ..training.checkpoints import (
+    load_checkpoint,
+    restore_sklearn_checkpoint,
+    restore_torch_checkpoint,
+)
+from .manager import ExperimentManager
+
+EventListener = Callable[[TrainingEvent], None]
+
+_CLASSICAL = {"logistic_regression", "random_forest"}
+_DEEP = {"mlp", "cnn"}
+_REGRESSION_LOSSES = {"mse", "mae", "mean_squared_error", "mean_absolute_error", "l1"}
+
+
+@dataclass(frozen=True)
+class RunOutcome:
+    """Result of a persisted training, resume, or evaluation run."""
+
+    experiment_id: str
+    run_id: str
+    training: TrainingResult
+    evaluation: EvaluationResult
+    resumed_from: str | None = None
+
+    @property
+    def metrics(self) -> dict[str, Any]:
+        return {**self.training.final_metrics, **self.evaluation.metrics}
+
+
+@dataclass(frozen=True)
+class _PreparedData:
+    train_split: DatasetSplit
+    evaluation_split: DatasetSplit
+    encoder: _RecordEncoder
+    source_path: Path | None
+    build: DatasetBuildResult
+
+
+def _label_key(value: Any) -> tuple[str, str]:
+    return type(value).__name__, str(value)
+
+
+def _unique_labels(values: Sequence[Any]) -> list[Any]:
+    unique = list(dict.fromkeys(values))
+    try:
+        return sorted(unique)
+    except TypeError:
+        return sorted(unique, key=_label_key)
+
+
+def _is_missing(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+class _RecordEncoder:
+    """Fit feature/label encoding on training records and reuse it later."""
+
+    def __init__(
+        self,
+        *,
+        target_column: str,
+        feature_columns: Sequence[str],
+        numeric_columns: Sequence[str],
+        categorical_columns: Mapping[str, Sequence[Any]],
+        classes: Sequence[Any],
+    ) -> None:
+        self.target_column = target_column
+        self.feature_columns = list(feature_columns)
+        self.numeric_columns = list(numeric_columns)
+        self.categorical_columns = {key: list(value) for key, value in categorical_columns.items()}
+        self.classes = list(classes)
+
+    @classmethod
+    def fit(
+        cls,
+        records: Sequence[Mapping[str, Any]],
+        *,
+        target_column: str,
+        feature_columns: Sequence[str] | None,
+    ) -> _RecordEncoder:
+        if not records:
+            raise DataValidationError("Cannot prepare an empty dataset")
+        if target_column not in records[0]:
+            raise DataValidationError(f"Target column not found: {target_column}")
+        if feature_columns is None:
+            feature_columns = [
+                key for key in records[0] if key != target_column and not str(key).startswith("_")
+            ]
+        features = list(feature_columns)
+        if not features:
+            raise DataValidationError("No feature columns are available")
+        numeric: list[str] = []
+        categorical: dict[str, list[Any]] = {}
+        for column in features:
+            values = [record.get(column) for record in records]
+            if any(_is_missing(value) for value in values):
+                raise DataValidationError(f"Missing values are not supported in feature {column!r}")
+            try:
+                for value in values:
+                    float(value)
+            except (TypeError, ValueError):
+                categorical[column] = _unique_labels(values)
+            else:
+                numeric.append(column)
+        classes = _unique_labels([record[target_column] for record in records])
+        if len(classes) < 2:
+            raise DataValidationError("Classification training requires at least two classes")
+        return cls(
+            target_column=target_column,
+            feature_columns=features,
+            numeric_columns=numeric,
+            categorical_columns=categorical,
+            classes=classes,
+        )
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> _RecordEncoder:
+        return cls(
+            target_column=str(payload["target_column"]),
+            feature_columns=payload["feature_columns"],
+            numeric_columns=payload.get("numeric_columns", []),
+            categorical_columns=payload.get("categorical_columns", {}),
+            classes=payload["classes"],
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "target_column": self.target_column,
+            "feature_columns": self.feature_columns,
+            "numeric_columns": self.numeric_columns,
+            "categorical_columns": self.categorical_columns,
+            "classes": self.classes,
+        }
+
+    def transform(
+        self, records: Sequence[Mapping[str, Any]], *, encode_labels: bool
+    ) -> tuple[list[list[float]], list[Any]]:
+        features: list[list[float]] = []
+        labels: list[Any] = []
+        lookup = {value: index for index, value in enumerate(self.classes)}
+        for record in records:
+            if self.target_column not in record:
+                raise DataValidationError(f"Target column not found: {self.target_column}")
+            row: list[float] = []
+            for column in self.feature_columns:
+                value = record.get(column)
+                if _is_missing(value):
+                    raise DataValidationError(
+                        f"Missing values are not supported in feature {column!r}"
+                    )
+                if column in self.numeric_columns:
+                    try:
+                        row.append(float(value))
+                    except (TypeError, ValueError) as exc:
+                        raise DataValidationError(f"Feature {column!r} must be numeric") from exc
+                else:
+                    categories = self.categorical_columns[column]
+                    row.extend(float(value == category) for category in categories)
+            features.append(row)
+            label = record[self.target_column]
+            if encode_labels:
+                try:
+                    labels.append(lookup[label])
+                except (KeyError, TypeError) as exc:
+                    raise DataValidationError(f"Unseen class in dataset: {label!r}") from exc
+            else:
+                labels.append(label)
+        return features, labels
+
+    def decode(self, predictions: Any) -> list[Any]:
+        if hasattr(predictions, "detach"):
+            predictions = predictions.detach().cpu().tolist()
+        elif hasattr(predictions, "tolist"):
+            predictions = predictions.tolist()
+        decoded: list[Any] = []
+        for prediction in predictions:
+            if hasattr(prediction, "item"):
+                prediction = prediction.item()
+            try:
+                decoded.append(self.classes[int(prediction)])
+            except (ValueError, TypeError, IndexError) as exc:
+                raise DataValidationError(
+                    f"Model predicted an unknown encoded class: {prediction!r}"
+                ) from exc
+        return decoded
+
+
+class _DecodingAdapter:
+    """Present model predictions in the original label space to EvalLab."""
+
+    def __init__(self, adapter: Any, encoder: _RecordEncoder) -> None:
+        self.adapter = adapter
+        self.encoder = encoder
+
+    @property
+    def name(self) -> str:
+        return getattr(self.adapter, "name", "decoding-adapter")
+
+    def predict(self, model: Any, data: Any) -> list[Any]:
+        return self.encoder.decode(self.adapter.predict(model, data))
+
+
+def _model_from_training(training: Any) -> ModelConfig:
+    trainer = str(getattr(training, "trainer", "") or "").lower().replace("-", "_")
+    hyperparameters = dict(getattr(training, "hyperparameters", {}) or {})
+    requested = str(hyperparameters.get("model_type", "")).lower().replace("-", "_")
+    value = requested or trainer
+    if "random_forest" in value or value in {"rf", "randomforest"}:
+        return ModelConfig(name="random_forest", framework="sklearn")
+    if "logistic" in value:
+        return ModelConfig(name="logistic_regression", framework="sklearn")
+    if "cnn" in value or "convolutional" in value:
+        return ModelConfig(name="cnn", framework="pytorch")
+    if "mlp" in value or "neural_network" in value:
+        return ModelConfig(name="mlp", framework="pytorch")
+    return ModelConfig(name="logistic_regression", framework="sklearn")
+
+
+def _core_from_experiment(experiment: ExperimentConfig) -> CoreConfig:
+    project = experiment.project or ProjectConfig(
+        name=experiment.name or "trainkit", root=Path.cwd()
+    )
+    model = experiment.model or _model_from_training(experiment.training)
+    evaluation = experiment.evaluation
+    legacy_evaluator = experiment.training.evaluator
+    if legacy_evaluator and evaluation.evaluator is None and evaluation.metrics == ["accuracy"]:
+        metrics = [item.strip() for item in legacy_evaluator.split(",") if item.strip()]
+        evaluation = evaluation.model_copy(update={"metrics": metrics or ["accuracy"]})
+    return CoreConfig(
+        name=experiment.name,
+        description=experiment.description,
+        project=project,
+        dataset=experiment.dataset,
+        model=model,
+        training=experiment.training,
+        hardware=experiment.hardware,
+        evaluation=evaluation,
+        tags=experiment.tags,
+    )
+
+
+def _model_spec(config: CoreConfig) -> tuple[str, str]:
+    value = str(config.model.name).strip().lower().replace("-", "_")
+    for prefix in ("sklearn_", "pytorch_", "torch_"):
+        if value.startswith(prefix):
+            value = value[len(prefix) :]
+            break
+    aliases = {
+        "logistic": "logistic_regression",
+        "randomforest": "random_forest",
+        "rf": "random_forest",
+        "neural_network": "mlp",
+        "convolutional": "cnn",
+    }
+    model_type = aliases.get(value, value)
+    framework = config.model.framework
+    if framework is None:
+        framework = "pytorch" if model_type in _DEEP else "sklearn"
+    framework = str(framework).lower()
+    if model_type not in _CLASSICAL | _DEEP:
+        raise AdapterError(
+            f"Unsupported model for the local CLI service: {config.model.name!r}",
+            code="unsupported_model",
+            stage="model_initialization",
+        )
+    if framework == "sklearn" and model_type not in _CLASSICAL:
+        raise AdapterError(
+            f"{model_type} requires the PyTorch framework",
+            code="framework_mismatch",
+            stage="model_initialization",
+        )
+    if framework == "pytorch" and model_type not in _DEEP:
+        raise AdapterError(
+            f"{model_type} requires the scikit-learn framework",
+            code="framework_mismatch",
+            stage="model_initialization",
+        )
+    if framework not in {"sklearn", "pytorch"}:
+        raise AdapterError(
+            f"Unsupported framework: {framework!r}",
+            code="unsupported_framework",
+            stage="model_initialization",
+        )
+    return model_type, framework
+
+
+def _ensure_classification(config: CoreConfig) -> None:
+    loss = str(config.training.hyperparameters.get("loss", "cross_entropy"))
+    normalized = loss.strip().lower().replace("-", "_")
+    if normalized in _REGRESSION_LOSSES:
+        raise AdapterError(
+            "The CLI evaluation service currently supports classification only; "
+            "use the Python TrainingEngine API for regression",
+            code="unsupported_task",
+            stage="configuration",
+        )
+
+
+class TrainKitService:
+    """Local application workflows shared by the official CLI and future APIs."""
+
+    def __init__(self, workspace: str | Path, *, hub: DataHub | None = None) -> None:
+        self.workspace = Path(workspace)
+        self.workspace.mkdir(parents=True, exist_ok=True)
+        self.manager = ExperimentManager(self.workspace)
+        self.hub = hub or DataHub(self.workspace / "data_hub")
+
+    @staticmethod
+    def load_config(
+        source: str | Path | Mapping[str, Any] | CoreConfig | ExperimentConfig,
+    ) -> CoreConfig:
+        if isinstance(source, CoreConfig):
+            return source
+        if isinstance(source, ExperimentConfig):
+            return _core_from_experiment(source)
+        if isinstance(source, Mapping):
+            values = dict(source)
+            project = dict(values.get("project") or {})
+            project.setdefault("name", values.get("name") or "trainkit")
+            values["project"] = project
+            try:
+                if values.get("model") is not None:
+                    return CoreConfig.model_validate(values)
+                experiment = ExperimentConfig.model_validate(values)
+            except ValidationError as exc:
+                raise ConfigError(
+                    "Invalid experiment configuration mapping", errors=exc.errors()
+                ) from exc
+            return _core_from_experiment(experiment)
+        path = Path(source)
+        try:
+            raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError) as exc:
+            raise ConfigError(
+                f"Unable to load configuration {path}: {exc}", source=str(path)
+            ) from exc
+        if not isinstance(raw, Mapping):
+            raise ConfigError("Configuration root must be a mapping", source=str(path))
+        if raw.get("project") is not None and raw.get("model") is not None:
+            return ConfigLoader().load_yaml(path)
+        values = dict(raw)
+        project = dict(values.get("project") or {})
+        project.setdefault("name", values.get("name") or "trainkit")
+        project.setdefault("root", str(path.parent.resolve()))
+        values["project"] = project
+        try:
+            experiment = ExperimentConfig.model_validate(values)
+        except ValidationError as exc:
+            raise ConfigError(
+                f"Invalid configuration in {path}",
+                errors=exc.errors(),
+                source=str(path),
+            ) from exc
+        return _core_from_experiment(experiment)
+
+    @staticmethod
+    def list_models() -> list[dict[str, str]]:
+        return [
+            {
+                "name": "logistic_regression",
+                "framework": "sklearn",
+                "extra": "classic",
+                "task": "classification",
+            },
+            {
+                "name": "random_forest",
+                "framework": "sklearn",
+                "extra": "classic",
+                "task": "classification",
+            },
+            {
+                "name": "mlp",
+                "framework": "pytorch",
+                "extra": "dl",
+                "task": "classification/regression",
+            },
+            {
+                "name": "cnn",
+                "framework": "pytorch",
+                "extra": "dl",
+                "task": "classification/regression",
+            },
+        ]
+
+    def _resolve_source(self, config: CoreConfig) -> Path:
+        source = Path(config.dataset.source)
+        if source.is_absolute():
+            return source
+        root = config.project.root or Path.cwd()
+        return Path(root) / source
+
+    def _read_source(
+        self, source: str | Path, format: str | None = None
+    ) -> tuple[DatasetData, Path]:
+        path = Path(source)
+        selected = format or (
+            format_from_extension(path).value if format_from_extension(path) else None
+        )
+        if selected is None:
+            selected = DataFormat.parse(path.suffix.lstrip(".")).value
+        data_format = DataFormat.parse(selected)
+        data = read_dataset(path, data_format, DataLimits())
+        malformed = [record for record in data.records if record.get("_malformed")]
+        if malformed or data.errors:
+            raise DataValidationError(
+                "Dataset contains malformed records; clean or correct the source first",
+                details={"malformed_records": len(malformed)},
+            )
+        return data, path
+
+    def _config_records(self, config: CoreConfig) -> tuple[list[Mapping[str, Any]], Path | None]:
+        if config.dataset.source_type == "hf":
+            raise AdapterError(
+                "Hugging Face sources are not supported by the local CLI runner; "
+                "import or provide a CSV/JSON dataset instead",
+                code="unsupported_dataset_source",
+                stage="data_preparation",
+            )
+        if config.dataset.source_type == "memory":
+            options = config.dataset.options
+            records = options.get("records", options.get("data"))
+            if records is None:
+                candidate = self._resolve_source(config)
+                if candidate.is_file():
+                    data, _ = self._read_source(candidate)
+                    return list(data.records), candidate
+                raise DataValidationError(
+                    "Memory datasets require dataset.options.records or a local source file"
+                )
+            if not isinstance(records, Sequence) or isinstance(records, (str, bytes)):
+                raise DataValidationError("dataset.options.records must be a sequence")
+            return list(records), None
+        data, path = self._read_source(self._resolve_source(config))
+        return list(data.records), path
+
+    @staticmethod
+    def _target_column(config: CoreConfig, records: Sequence[Mapping[str, Any]]) -> str:
+        if config.dataset.target_column:
+            return config.dataset.target_column
+        for candidate in ("target", "label", "y", "class"):
+            if records and candidate in records[0]:
+                return candidate
+        raise DataValidationError(
+            "A target_column is required (or use a target/label/y/class column)"
+        )
+
+    def _split_records(
+        self, config: CoreConfig, records: Sequence[Mapping[str, Any]]
+    ) -> DatasetBuildResult:
+        test_size = config.training.test_size
+        ratios = {"train": 1.0 - test_size, "validation": 0.0, "test": test_size}
+        builder = DatasetBuilder(
+            ratios=ratios,
+            random_state=config.training.random_state,
+            persist_versions=False,
+        )
+        target = self._target_column(config, records)
+        return builder.split(
+            records,
+            target_column=target,
+            stratify=False,
+            persist=False,
+        )
+
+    def _prepare_data(
+        self, config: CoreConfig, encoder_payload: Mapping[str, Any] | None = None
+    ) -> _PreparedData:
+        records, source_path = self._config_records(config)
+        build = self._split_records(config, records)
+        target = self._target_column(config, records)
+        if encoder_payload is None:
+            encoder = _RecordEncoder.fit(
+                build.train,
+                target_column=target,
+                feature_columns=config.dataset.feature_columns,
+            )
+        else:
+            encoder = _RecordEncoder.from_dict(encoder_payload)
+        train_x, train_y = encoder.transform(build.train, encode_labels=True)
+        test_x, test_y = encoder.transform(build.test, encode_labels=True)
+        eval_x, eval_y = encoder.transform(build.test, encode_labels=False)
+        metadata = {"encoder": encoder.to_dict(), "split": build.metadata}
+        train_split = DatasetSplit(
+            train=(train_x, train_y), test=(test_x, test_y), metadata=metadata
+        )
+        evaluation_split = DatasetSplit(
+            train=(train_x, train_y), test=(eval_x, eval_y), metadata=metadata
+        )
+        return _PreparedData(train_split, evaluation_split, encoder, source_path, build)
+
+    def _associate_dataset(
+        self, experiment_id: str, config: CoreConfig, prepared: _PreparedData
+    ) -> None:
+        self.manager.associate_dataset(
+            experiment_id,
+            config.dataset.name,
+            prepared.build.version_id,
+            source_path=prepared.source_path,
+            metadata={
+                "records": len(prepared.build.train)
+                + len(prepared.build.validation)
+                + len(prepared.build.test),
+                "target_column": prepared.encoder.target_column,
+                "encoder": prepared.encoder.to_dict(),
+                "split": prepared.build.metadata,
+            },
+        )
+
+    def _hardware(self, config: CoreConfig) -> Any:
+        return RuntimeHardwareAdapter().resolve(config.hardware)
+
+    def _adapter(self, config: CoreConfig) -> Any:
+        model_type, framework = _model_spec(config)
+        if framework == "sklearn":
+            return SklearnModelAdapter(model_type)
+        return PyTorchModelAdapter(model_type)
+
+    def _evaluate(
+        self,
+        config: CoreConfig,
+        adapter: Any,
+        result: TrainingResult,
+        prepared: _PreparedData,
+        *,
+        metrics: Sequence[str] | None = None,
+    ) -> EvaluationResult:
+        evaluation_config = config.evaluation
+        if metrics is not None:
+            evaluation_config = evaluation_config.model_copy(update={"metrics": list(metrics)})
+        decoding_adapter = _DecodingAdapter(adapter, prepared.encoder)
+        return EvalLabBackend().evaluate(
+            decoding_adapter, result, prepared.evaluation_split, evaluation_config
+        )
+
+    def _checkpoint_path(
+        self, experiment_id: str, name: str | None = None
+    ) -> tuple[dict[str, Any], Path]:
+        checkpoints = self.manager.get_checkpoints(experiment_id)
+        if name is not None:
+            checkpoints = [
+                item for item in checkpoints if item["name"] == name or item["path"] == name
+            ]
+        if not checkpoints:
+            suffix = f" named {name!r}" if name else ""
+            raise KeyError(f"No checkpoint found for experiment {experiment_id}{suffix}")
+        selected = max(checkpoints, key=lambda item: item["created_at"])
+        path = Path(selected["path"])
+        if not path.is_absolute():
+            path = self.manager.artifacts.artifact_path(experiment_id, path)
+        if not path.is_file():
+            raise FileNotFoundError(f"Checkpoint artifact does not exist: {path}")
+        return selected, path
+
+    def _encoder_payload(self, experiment_id: str) -> Mapping[str, Any] | None:
+        datasets = self.manager.get_datasets(experiment_id)
+        if not datasets:
+            return None
+        return datasets[-1].get("metadata", {}).get("encoder")
+
+    def start(
+        self,
+        config_source: str | Path | CoreConfig | ExperimentConfig,
+        *,
+        event_listener: EventListener | None = None,
+    ) -> RunOutcome:
+        config = self.load_config(config_source)
+        _model_spec(config)
+        _ensure_classification(config)
+        experiment_id = str(self.manager.create(config))
+        run_id = self.manager.start_run(experiment_id)
+        try:
+            prepared = self._prepare_data(config)
+            self._associate_dataset(experiment_id, config, prepared)
+            hardware = self._hardware(config)
+            adapter = self._adapter(config)
+            checkpoint_dir = self.manager.artifacts.artifact_path(
+                experiment_id, f"checkpoints/run-{run_id}"
+            )
+            engine = TrainingEngine(
+                config=config,
+                model=adapter,
+                device=hardware.device,
+                checkpoint_dir=checkpoint_dir,
+                log_file=checkpoint_dir / "training_log.jsonl",
+                listeners=[event_listener] if event_listener is not None else [],
+            )
+            training = engine.train(prepared.train_split)
+            evaluation = self._evaluate(config, adapter, training, prepared)
+            self.manager.record_training_result(experiment_id, training, run_id=run_id)
+            self.manager.record_evaluation(experiment_id, evaluation, run_id=run_id)
+            self.manager.finish_run(run_id, experiment_id, "completed")
+            return RunOutcome(experiment_id, run_id, training, evaluation)
+        except Exception as exc:
+            self.manager.finish_run(run_id, experiment_id, "failed", error=str(exc))
+            raise
+
+    def _restore_for_evaluation(
+        self, config: CoreConfig, checkpoint: Path
+    ) -> tuple[Any, Any, dict[str, Any]]:
+        payload = load_checkpoint(checkpoint)
+        model_type, framework = _model_spec(config)
+        if framework == "sklearn":
+            adapter = SklearnModelAdapter(model_type)
+            return adapter, restore_sklearn_checkpoint(payload), payload
+        adapter = PyTorchModelAdapter(model_type)
+        params = dict(
+            payload.get("model_params") or payload.get("config", {}).get("model_params", {})
+        )
+        model_config = ModelConfig(name=model_type, framework="pytorch", hyperparameters=params)
+        model = adapter.initialize(
+            model_config,
+            input_dim=payload.get("input_dim"),
+            num_classes=payload.get("num_classes"),
+            in_channels=payload.get("in_channels"),
+        )
+        restore_torch_checkpoint(payload, model)
+        return adapter, model, payload
+
+    def resume(
+        self,
+        experiment_id: str,
+        *,
+        checkpoint_name: str | None = None,
+        event_listener: EventListener | None = None,
+    ) -> RunOutcome:
+        details = self.manager.history(experiment_id)
+        config = self.load_config(details["config"])
+        _, checkpoint = self._checkpoint_path(experiment_id, checkpoint_name)
+        payload = load_checkpoint(checkpoint)
+        _model_spec(config)
+        _ensure_classification(config)
+        framework = payload.get("framework") or _model_spec(config)[1]
+        prepared = self._prepare_data(config, self._encoder_payload(experiment_id))
+        run_id = self.manager.start_run(experiment_id)
+        try:
+            hardware = self._hardware(config)
+            if framework == "sklearn":
+                adapter, model, _ = self._restore_for_evaluation(config, checkpoint)
+                training = TrainingResult(
+                    model=model,
+                    metadata={
+                        "resumed_from": str(checkpoint),
+                        "resume_mode": "restored_native_estimator_evaluation_only",
+                    },
+                    checkpoints=[str(checkpoint)],
+                )
+            else:
+                adapter = self._adapter(config)
+                checkpoint_dir = self.manager.artifacts.artifact_path(
+                    experiment_id, f"checkpoints/resume-{run_id}"
+                )
+                engine = TrainingEngine(
+                    config=config,
+                    model=adapter,
+                    device=hardware.device,
+                    checkpoint_dir=checkpoint_dir,
+                    log_file=checkpoint_dir / "training_log.jsonl",
+                    listeners=[event_listener] if event_listener is not None else [],
+                )
+                training = engine.train(prepared.train_split, resume_payload=payload)
+            evaluation = self._evaluate(config, adapter, training, prepared)
+            if framework == "sklearn":
+                self.manager.record_training_result(experiment_id, training, run_id=run_id)
+            self.manager.record_evaluation(experiment_id, evaluation, run_id=run_id)
+            self.manager.finish_run(run_id, experiment_id, "completed")
+            return RunOutcome(
+                experiment_id, run_id, training, evaluation, resumed_from=str(checkpoint)
+            )
+        except Exception as exc:
+            self.manager.finish_run(run_id, experiment_id, "failed", error=str(exc))
+            raise
+
+    def evaluate(
+        self,
+        experiment_id: str,
+        *,
+        checkpoint_name: str | None = None,
+        metrics: Sequence[str] | None = None,
+    ) -> RunOutcome:
+        details = self.manager.history(experiment_id)
+        config = self.load_config(details["config"])
+        _ensure_classification(config)
+        _, checkpoint = self._checkpoint_path(experiment_id, checkpoint_name)
+        prepared = self._prepare_data(config, self._encoder_payload(experiment_id))
+        run_id = self.manager.start_run(experiment_id)
+        try:
+            adapter, model, _ = self._restore_for_evaluation(config, checkpoint)
+            training = TrainingResult(
+                model=model,
+                metadata={"evaluation_only": True, "checkpoint": str(checkpoint)},
+                checkpoints=[str(checkpoint)],
+            )
+            evaluation = self._evaluate(config, adapter, training, prepared, metrics=metrics)
+            self.manager.record_evaluation(experiment_id, evaluation, run_id=run_id)
+            self.manager.finish_run(run_id, experiment_id, "completed")
+            return RunOutcome(
+                experiment_id, run_id, training, evaluation, resumed_from=str(checkpoint)
+            )
+        except Exception as exc:
+            self.manager.finish_run(run_id, experiment_id, "failed", error=str(exc))
+            raise
+
+    def export_model(
+        self,
+        experiment_id: str,
+        output: str | Path | None = None,
+        *,
+        checkpoint_name: str | None = None,
+    ) -> dict[str, str]:
+        self.manager.history(experiment_id)
+        selected, source = self._checkpoint_path(experiment_id, checkpoint_name)
+        if output is None:
+            destination = self.workspace / "exports" / experiment_id / source.name
+        else:
+            destination = Path(output)
+            if destination.exists() and destination.is_dir():
+                destination = destination / source.name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if source.resolve() != destination.resolve():
+            shutil.copy2(source, destination)
+        return {
+            "experiment_id": experiment_id,
+            "checkpoint": selected["name"],
+            "source": str(source),
+            "output": str(destination),
+        }
+
+    def build_dataset(
+        self,
+        *,
+        dataset_id: str | None = None,
+        source: str | Path | None = None,
+        config: str | Path | CoreConfig | ExperimentConfig | None = None,
+        format: str | None = None,
+        ratios: SplitRatios | Mapping[str, float] | Sequence[float] | None = None,
+        random_state: int | None = 42,
+        stratify_column: str | None = None,
+        group_column: str | None = None,
+        prevent_leakage: bool = False,
+    ) -> DatasetBuildResult:
+        loaded = self.load_config(config) if config is not None else None
+        if loaded is not None:
+            if source is None and loaded.dataset.source_type not in {"memory", "hf"}:
+                source = self._resolve_source(loaded)
+            ratios = ratios or {
+                "train": 1.0 - loaded.training.test_size,
+                "validation": 0.0,
+                "test": loaded.training.test_size,
+            }
+            stratify_column = stratify_column or loaded.dataset.target_column
+        if dataset_id is None and source is None and loaded is None:
+            datasets = self.hub.list_datasets()
+            if not datasets:
+                raise DataValidationError(
+                    "No dataset selected; provide DATASET_ID, --source, or import a dataset first"
+                )
+            dataset_id = datasets[-1].dataset_id
+        selected_ratios = ratios or SplitRatios()
+        builder = DatasetBuilder(
+            hub=self.hub,
+            version_root=self.workspace / "dataset_versions",
+            ratios=selected_ratios,
+            random_state=random_state,
+            stratify_column=stratify_column,
+            group_column=group_column,
+        )
+        if dataset_id is not None and source is None and loaded is None:
+            return builder.build_from_hub(
+                dataset_id,
+                stratify=bool(stratify_column),
+                group_column=group_column,
+                prevent_leakage=prevent_leakage,
+            )
+        if source is None:
+            if loaded is None:
+                raise DataValidationError("A dataset ID or source is required")
+            records, _ = self._config_records(loaded)
+            data = DatasetData(format=DataFormat.JSON, records=list(records))
+        else:
+            data, _ = self._read_source(source, format)
+        return builder.split(
+            data,
+            dataset_id=dataset_id,
+            target_column=stratify_column,
+            stratify=bool(stratify_column),
+            group_column=group_column,
+            prevent_leakage=prevent_leakage,
+        )
+
+
+__all__ = ["RunOutcome", "TrainKitService"]
