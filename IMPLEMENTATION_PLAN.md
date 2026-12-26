@@ -131,17 +131,32 @@ distributed execution was introduced.
 - CSV dataset adapter implementing `DatasetAdapter` for pipeline integrations
 - Register EvalLab and other adapters in the plugin registry
 
-## Phase 3 — HTTP API
+## Phase 3 — HTTP API (complete)
 
-- FastAPI app in `apps/api` exposing the endpoints in `apps/api/README.md`
-- Reuse configuration models for request validation
-- API tests (FastAPI TestClient)
+- FastAPI app in `apps/api` with project, dataset, model, training, experiment,
+  evaluation, artifact, report, and registry endpoints
+- Reuse core configuration models and structured error responses
+- Local background jobs with WebSocket snapshots, event history, and polling-
+  compatible job status; no distributed worker infrastructure
+- FastAPI TestClient integration coverage in
+  `tests/integration/test_api_dashboard.py`
 
-## Phase 4 — Web dashboard
+**Status: complete** — 3 API integration tests pass, including a real CSV
+training job, live WebSocket events, evaluation, reports, and checkpoint export.
 
-- Replace the `apps/web` shell with experiment list/detail/run views
-- Connect to the Phase 3 API
-- Charts with Recharts
+## Phase 4 — Web dashboard (complete)
+
+- Responsive React + TypeScript + Tailwind interface with eight connected pages
+- Real API client, loading/error/empty states, and no hardcoded demo metrics
+- Live WebSocket training monitor with polling fallback and Recharts visualizations
+- Dataset import/build, pipeline launch, evaluation, history, reports, and model
+  registry/export workflows
+- Frontend unit tests plus typecheck, ESLint, and production build verification
+
+**Status: complete** — 4 frontend unit tests pass. System Python reports 248
+passed with the known unrelated ImageFolder test deselected; the minimal venv
+reports 235 passed and 6 skipped with the same deselection. Active API jobs are
+process-local; persisted experiment history survives restarts.
 
 ## Phase 5 — LLM fine-tuning
 

@@ -48,6 +48,7 @@ from ..training.checkpoints import (
 from .manager import ExperimentManager
 
 EventListener = Callable[[TrainingEvent], None]
+RunListener = Callable[[str, str], None]
 
 _CLASSICAL = {"logistic_regression", "random_forest"}
 _DEEP = {"mlp", "cnn"}
@@ -604,12 +605,15 @@ class TrainKitService:
         config_source: str | Path | CoreConfig | ExperimentConfig,
         *,
         event_listener: EventListener | None = None,
+        run_listener: RunListener | None = None,
     ) -> RunOutcome:
         config = self.load_config(config_source)
         _model_spec(config)
         _ensure_classification(config)
         experiment_id = str(self.manager.create(config))
         run_id = self.manager.start_run(experiment_id)
+        if run_listener is not None:
+            run_listener(experiment_id, run_id)
         try:
             prepared = self._prepare_data(config)
             self._associate_dataset(experiment_id, config, prepared)

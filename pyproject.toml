@@ -27,25 +27,33 @@ classic = [
     "pandas>=2.0",
     "numpy>=1.24",
 ]
+api = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "python-multipart>=0.0.9",
+]
 dev = [
     "pytest>=7.4",
     "pytest-cov>=4.1",
     "ruff>=0.4",
+    "httpx>=0.27",
 ]
 
 [project.scripts]
 trainkit = "trainkit_cli.app:app"
 etk = "trainkit_cli.app:app"
+trainkit-api = "trainkit_api.app:main"
 
 [tool.hatch.build.targets.wheel]
 packages = [
     "packages/trainkit/src/trainkit",
     "apps/cli/src/trainkit_cli",
+    "apps/api/src/trainkit_api",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["packages/trainkit/src", "apps/cli/src"]
+pythonpath = ["packages/trainkit/src", "apps/cli/src", "apps/api/src"]
 addopts = "-ra"
 
 [tool.ruff]
@@ -59,4 +67,4 @@ select = ["E", "F", "I", "UP", "B"]
 ignore = ["E501", "B008"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["trainkit", "trainkit_cli"]
+known-first-party = ["trainkit", "trainkit_cli", "trainkit_api"]

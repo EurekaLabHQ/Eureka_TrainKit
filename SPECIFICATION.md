@@ -321,6 +321,24 @@ performs a persisted evaluation instead. The CLI evaluation service currently
 supports classification metrics; regression remains available through the Python
 `TrainingEngine` API.
 
+## Dashboard API and web specification
+
+The FastAPI application in `apps/api` exposes REST endpoints under `/api` and
+WebSocket job events under `/ws/events?job_id=...`. It delegates all data,
+training, evaluation, hardware, and persistence work to the shared core
+services. The React application in `apps/web` provides Overview, Dataset
+Manager, Pipeline Configuration, Model Studio, Live Training Monitor,
+Evaluation Center, Experiment History, and Model Registry pages.
+
+`POST /api/training/runs` validates a canonical or flat training request and
+returns HTTP 202 with a local `job_id`. Job snapshots and event history provide
+real status, experiment/run IDs, metrics, and errors. Jobs use daemon threads
+and an in-memory broker; they are not durable distributed workers. Experiment
+records, metrics, logs, and artifacts remain persisted in SQLite and the local
+filesystem across API restarts. See [apps/api/README.md](apps/api/README.md)
+for the complete endpoint contract and [apps/web/README.md](apps/web/README.md)
+for frontend development.
+
 ## Storage schema
 
 Database: `<workspace>/trainkit.db` (SQLite, foreign keys on).

@@ -73,8 +73,8 @@
 | App | Responsibility | Status |
 | --- | -------------- | ------ |
 | `apps/cli` | Official `trainkit` command plus legacy `etk`: data, dataset, hardware, model, train, experiment, and evaluate workflows | Implemented |
-| `apps/api` | HTTP API over the core engine for the dashboard | Planned (Phase 3) |
-| `apps/web` | React dashboard shell (Vite + TS + Tailwind) | Scaffold |
+| `apps/api` | FastAPI REST + WebSocket transport, local background jobs, structured errors | Implemented |
+| `apps/web` | Responsive React + TypeScript + Tailwind + Recharts dashboard with eight connected pages | Implemented |
 
 ## Dependency boundaries
 
@@ -99,10 +99,12 @@ Enforced by convention and CI review; imports are checked in PRs.
 6. **No circular imports.** Dependency direction is strictly:
    `apps → experiments.service → {core, storage, data, training, evaluation, models}`;
    `ExperimentManager` remains core + storage, and adapters depend on core.
-7. **CLI contains no business logic.** Commands delegate to `TrainKitService`,
-   `ExperimentManager`, `DataHub`, `DataCleaner`, and `HardwareDetector`.
-8. **Pipeline execution is local and synchronous.** The orchestrator does not
-   require a worker queue, network service, or distributed runtime.
+7. **Apps contain no training business logic.** CLI commands and API routes
+   delegate to `TrainKitService`, `ExperimentManager`, `DataHub`, `DataCleaner`,
+   and `HardwareDetector`; the API only adds transport and local job handling.
+8. **Pipeline execution is local.** The core orchestrator is synchronous. The
+   optional API uses daemon threads for dashboard jobs and does not require a
+   worker queue, network service, or distributed runtime.
 
 ## Configuration and data flow
 
@@ -130,6 +132,14 @@ YAML / CoreConfig → TrainKitService
   → TrainingEngine + hardware adapter
   → EvalLabBackend
   → ExperimentManager (SQLite + artifacts)
+```
+
+The dashboard uses the same service through local HTTP and WebSocket transport:
+
+```
+React pages → FastAPI /api + /ws/events → API job manager
+  → TrainKitService → TrainingEngine / EvalLab / ExperimentManager
+  → WebSocket job events + SQLite history + filesystem artifacts
 ```
 
 The existing experiment-registration flow remains available:

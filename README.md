@@ -28,8 +28,8 @@ scripts/       Developer utility scripts
 | `packages/trainkit/hardware` | Runtime CPU/CUDA/ROCm/XPU detection and CPU fallback | Implemented (mocked accelerator tests) |
 | `packages/trainkit/training` | Scikit-learn and PyTorch training, events, callbacks, logs, checkpoints | Implemented (CPU integration tests) |
 | `apps/cli` | Official Typer CLI (`trainkit`; legacy `etk` alias) | Implemented |
-| `apps/api` | FastAPI backend | Planned (Phase 3) |
-| `apps/web` | React + TypeScript + Tailwind dashboard shell | Scaffold only |
+| `apps/api` | FastAPI REST + WebSocket backend over the shared services | Implemented |
+| `apps/web` | React + TypeScript + Tailwind + Recharts dashboard | Implemented |
 | `packages/trainkit/models` | Scikit-learn and PyTorch model adapters | Implemented for the training increment |
 | `packages/trainkit/evaluation` | EvalLab classification metrics and pipeline adapter | Implemented |
 
@@ -48,7 +48,7 @@ python -m venv .venv
 . .venv/Scripts/activate
 # Linux/macOS:
 # . .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,api,classic]"
 
 # Run tests and linters
 pytest
@@ -61,14 +61,24 @@ trainkit --workspace /path/to/workspace health
 # Legacy alias remains available: etk --help
 ```
 
-Frontend (dashboard shell):
+Dashboard (FastAPI + React):
 
 ```bash
+# Terminal 1: API and WebSocket server
+export TRAINKIT_WORKSPACE=/path/to/workspace
+trainkit-api
+
+# Terminal 2: React development server
 cd apps/web
 npm ci
 npm run dev        # start Vite dev server
 npm run build      # production build
 ```
+
+The dashboard provides dataset management, pipeline configuration, model
+studio, live training, evaluation, experiment history, and model registry.
+See [apps/api/README.md](apps/api/README.md) and
+[apps/web/README.md](apps/web/README.md) for endpoint and development details.
 
 Or bootstrap everything with `scripts/bootstrap.sh`.
 
@@ -130,6 +140,8 @@ associations, comparisons, and reproducibility reports.
 - [docs/hardware.md](docs/hardware.md) — runtime hardware detection and fallback
 - [docs/training.md](docs/training.md) — training paths, events, callbacks, and checkpoints
 - [docs/evaluation.md](docs/evaluation.md) — EvalLab metrics and experiment history/reports
+- [apps/api/README.md](apps/api/README.md) — REST and WebSocket API reference
+- [apps/web/README.md](apps/web/README.md) — dashboard pages and development guide
 
 ## License
 

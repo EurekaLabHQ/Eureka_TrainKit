@@ -17,7 +17,7 @@ else
   PYTHON=".venv/bin/python"
 fi
 
-"$PIP" install -e ".[dev]"
+"$PIP" install -e ".[dev,api,classic]"
 "$PYTHON" -m ruff check .
 "$PYTHON" -m pytest
 
