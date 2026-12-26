@@ -186,3 +186,103 @@ export interface TrainingRunRequest {
   evaluation: { metrics: string[] };
   hardware?: { device: string };
 }
+
+// ---------------------------------------------------------------------------
+// Provider-neutral cloud execution types (mirrors trainkit.cloud.models).
+// ---------------------------------------------------------------------------
+
+export type CloudJobStatusName =
+  | 'queued'
+  | 'creating'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | string;
+
+export interface CloudResourceConfig {
+  sandbox_size: string;
+  ttl_seconds: number;
+  execution_timeout_seconds: number;
+  cpu_cores?: number | null;
+  memory_gib?: number | null;
+  image?: string;
+  provider_order?: string[];
+  provider_only?: string[];
+  provider_ignore?: string[];
+  provider_sort?: 'price' | 'latency' | 'uptime' | null;
+  allow_fallbacks?: boolean;
+  egress_mode?: 'deny_all' | 'allow_all' | 'allowlist' | string;
+  egress_destinations?: string[];
+  setup_commands?: string[];
+  free_hours_only?: boolean;
+  allow_paid?: boolean;
+  allow_personal_credentials?: boolean;
+  personal_credentials_confirmed?: boolean;
+  cost_confirmed?: boolean;
+  budget_vcpu_hours?: number;
+  budget_usd?: number;
+  max_artifact_bytes?: number;
+}
+
+/** Provider-neutral cloud job description (create/resume payload). */
+export interface CloudJob {
+  job_id?: string;
+  name: string;
+  command: string;
+  config?: Partial<CloudResourceConfig>;
+  files?: Array<{ local_path: string; remote_path: string }>;
+  artifacts?: Array<{ remote_path: string; is_directory?: boolean }>;
+  resume_from?: string | null;
+}
+
+/** Serializable job + provider status; never contains credentials. */
+export interface CloudJobCreate {
+  name: string;
+  command: string;
+  resource?: Partial<CloudResourceConfig>;
+  /** Backwards-compatible alias accepted by the API. */
+  config?: Partial<CloudResourceConfig>;
+  allow_dependency_install?: boolean;
+}
+
+export interface CloudJobStatus {
+  job_id: string;
+  status: CloudJobStatusName;
+  sandbox_id: string | null;
+  sandbox_status: string | null;
+  provider: string | null;
+  payer: string | null;
+  estimated_cost_usd: number | null;
+  estimated_vcpu_hours: number;
+  exit_code: number | null;
+  timed_out: boolean;
+  metrics: Record<string, unknown>;
+  artifacts: Array<Record<string, unknown>>;
+  error: ApiErrorPayload | null;
+  created_at: string;
+  updated_at: string;
+  sandbox_destroyed: boolean;
+}
+
+/** A redacted stdout/stderr/system event from a cloud command. */
+export interface CloudLogEvent {
+  stream: 'stdout' | 'stderr' | 'system' | string;
+  data: string;
+  timestamp: string;
+}
+
+export interface CloudLimits {
+  max_ttl_seconds: number;
+  max_concurrent_jobs: number;
+  max_budget_vcpu_hours: number;
+  max_budget_usd: number;
+}
+
+export interface CloudQuota {
+  limits: CloudLimits;
+  active_jobs: number;
+  max_concurrent_jobs: number;
+  reserved_vcpu_hours: number;
+  jobs?: CloudJobStatus[];
+}

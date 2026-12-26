@@ -303,11 +303,21 @@ not duplicate data preparation, training, evaluation, or export logic.
 | `trainkit experiment delete ID [--yes]` | Delete experiment metadata |
 | `trainkit evaluate EXPERIMENT_ID [--checkpoint NAME]` | Evaluate a persisted checkpoint |
 | `trainkit model export EXPERIMENT_ID [--output PATH]` | Export a persisted checkpoint locally |
+| `trainkit cloud run COMMAND` | Submit a bounded provider-neutral cloud command |
+| `trainkit cloud train --config CONFIG.yaml` | Submit a supported CPU cloud training job |
+| `trainkit cloud jobs` / `status ID` / `logs ID` | List, inspect, and stream cloud jobs |
+| `trainkit cloud cancel ID` / `cleanup ID` | Cancel or destroy a cloud sandbox |
+| `trainkit cloud artifacts ID` / `quota` / `resume ID` | Manage persistent cloud artifacts, limits, and resume |
 
 `train start` accepts canonical `CoreConfig` YAML and legacy `ExperimentConfig`
 YAML. Data hub resolution is `--hub`, `TRAINKIT_DATA_HUB`, `ETK_DATA_HUB`, then
 `<workspace>/data_hub`. See [docs/data.md](docs/data.md) for formats, the
 cleaning config schema, and safety limits.
+
+The optional `cloud` group uses `CloudJobService` and `CloudTrainingService`, not
+a separate training implementation. Sandcovery requires Python 3.12+ and the
+`cloud` extra; defaults, paid confirmation, persistence, and unsupported
+workloads are specified in [docs/cloud.md](docs/cloud.md).
 
 Commands emit human-readable summaries and structured errors with stable codes,
 messages, optional stages, and details. Commands with `--json` provide
@@ -328,7 +338,10 @@ WebSocket job events under `/ws/events?job_id=...`. It delegates all data,
 training, evaluation, hardware, and persistence work to the shared core
 services. The React application in `apps/web` provides Overview, Dataset
 Manager, Pipeline Configuration, Model Studio, Live Training Monitor,
-Evaluation Center, Experiment History, and Model Registry pages.
+Evaluation Center, Experiment History, Model Registry, and Cloud Jobs pages.
+
+Optional cloud job routes are under `/api/cloud`; live cloud updates use
+`/ws/cloud/events?job_id=...`. Both transports delegate to the same cloud service.
 
 `POST /api/training/runs` validates a canonical or flat training request and
 returns HTTP 202 with a local `job_id`. Job snapshots and event history provide

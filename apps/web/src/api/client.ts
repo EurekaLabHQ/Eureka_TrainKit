@@ -1,4 +1,8 @@
 import type {
+  CloudJobCreate,
+  CloudJobStatus,
+  CloudLogEvent,
+  CloudQuota,
   DatasetBuildResult,
   DatasetDetails,
   DatasetMetadata,
@@ -54,6 +58,95 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 function jsonBody(value: unknown): RequestInit {
   return { body: JSON.stringify(value) };
+}
+
+// ---------------------------------------------------------------------------
+// Response-envelope tolerance for the cloud endpoints.
+//
+// Existing TrainKit endpoints return bare JSON arrays for collections and bare
+// objects for single resources (with a few `{ "dataset": ... }` style wrappers).
+// The cloud contract under /api/cloud/* may adopt either style, so every cloud
+// method normalizes the payload before it reaches the UI.
+// ---------------------------------------------------------------------------
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function invalidEnvelope(what: string): ApiClientError {
+  return new ApiClientError({
+    code: 'invalid_response',
+    message: `Unexpected ${what} response envelope from the cloud API`,
+  });
+}
+
+/** Accept a bare array or an object wrapping the array under a known key. */
+function unwrapList<T>(payload: unknown, keys: string[], what: string): T[] {
+  if (Array.isArray(payload)) return payload as T[];
+  const record = asRecord(payload);
+  if (record) {
+    for (const key of keys) {
+      if (Array.isArray(record[key])) return record[key] as T[];
+    }
+  }
+  throw invalidEnvelope(what);
+}
+
+/**
+ * Accept a bare object or an object wrapping it under a known key.
+ * `isSelf` detects the bare shape first so envelope keys that collide with
+ * real fields (e.g. the `status` string on CloudJobStatus) are not misread.
+ */
+function unwrapObject<T>(
+  payload: unknown,
+  keys: string[],
+  what: string,
+  isSelf: (record: Record<string, unknown>) => boolean
+): T {
+  const record = asRecord(payload);
+  if (!record) throw invalidEnvelope(what);
+  if (isSelf(record)) return payload as T;
+  for (const key of keys) {
+    const nested = record[key];
+    if (nested !== null && typeof nested === 'object' && !Array.isArray(nested)) {
+      return nested as T;
+    }
+  }
+  throw invalidEnvelope(what);
+}
+
+function isCloudJobStatus(record: Record<string, unknown>): boolean {
+  return typeof record['job_id'] === 'string' || typeof record['status'] === 'string';
+}
+
+function unwrapCloudJobStatus(payload: unknown): CloudJobStatus {
+  return unwrapObject<CloudJobStatus>(
+    payload,
+    ['job', 'data', 'item', 'status', 'result'],
+    'cloud job',
+    isCloudJobStatus
+  );
+}
+
+function toPathString(item: unknown): string {
+  if (typeof item === 'string') return item;
+  const record = asRecord(item);
+  if (record && typeof record['path'] === 'string') return record['path'];
+  return String(item);
+}
+
+/** Accept a bare array of paths or an object wrapping them under a known key. */
+function unwrapPathList(payload: unknown, keys: string[], what: string): string[] {
+  if (Array.isArray(payload)) return payload.map(toPathString);
+  const record = asRecord(payload);
+  if (record) {
+    for (const key of keys) {
+      if (Array.isArray(record[key])) return (record[key] as unknown[]).map(toPathString);
+    }
+  }
+  throw invalidEnvelope(what);
 }
 
 export const api = {
@@ -121,6 +214,68 @@ export const api = {
     }),
   evaluationHistory: (id: string) =>
     request<EvaluationHistory>(`/evaluation/${encodeURIComponent(id)}`),
+
+  // -- Cloud execution jobs (provider-neutral, see trainkit.cloud) ----------
+
+  listCloudJobs: async () =>
+    unwrapList<CloudJobStatus>(
+      await request<unknown>('/cloud/jobs'),
+      ['jobs', 'items', 'data'],
+      'cloud job list'
+    ),
+  getCloudJob: async (jobId: string) =>
+    unwrapCloudJobStatus(await request<unknown>(`/cloud/jobs/${encodeURIComponent(jobId)}`)),
+  createCloudJob: async (payload: CloudJobCreate) =>
+    unwrapCloudJobStatus(
+      await request<unknown>('/cloud/jobs', { method: 'POST', ...jsonBody(payload) })
+    ),
+  createCloudTraining: async (payload: TrainingRunRequest) =>
+    unwrapCloudJobStatus(
+      await request<unknown>('/cloud/training', { method: 'POST', ...jsonBody(payload) })
+    ),
+  cancelCloudJob: async (jobId: string) =>
+    unwrapCloudJobStatus(
+      await request<unknown>(`/cloud/jobs/${encodeURIComponent(jobId)}/cancel`, {
+        method: 'POST',
+        ...jsonBody({}),
+      })
+    ),
+  resumeCloudJob: async (jobId: string) =>
+    unwrapCloudJobStatus(
+      await request<unknown>(`/cloud/jobs/${encodeURIComponent(jobId)}/resume`, {
+        method: 'POST',
+        ...jsonBody({}),
+      })
+    ),
+  getCloudJobLogs: async (jobId: string) =>
+    unwrapList<CloudLogEvent>(
+      await request<unknown>(`/cloud/jobs/${encodeURIComponent(jobId)}/logs`),
+      ['logs', 'events', 'items', 'data'],
+      'cloud log'
+    ),
+  getCloudJobArtifacts: async (jobId: string) =>
+    unwrapList<Record<string, unknown>>(
+      await request<unknown>(`/cloud/jobs/${encodeURIComponent(jobId)}/artifacts`),
+      ['artifacts', 'files', 'items', 'data'],
+      'cloud artifact list'
+    ),
+  downloadCloudJobArtifacts: async (jobId: string) =>
+    unwrapPathList(
+      await request<unknown>(`/cloud/jobs/${encodeURIComponent(jobId)}/artifacts`, {
+        method: 'POST',
+        ...jsonBody({}),
+      }),
+      ['downloaded', 'artifacts', 'files', 'paths', 'items', 'data'],
+      'cloud artifact download'
+    ),
+  getCloudQuota: async () =>
+    unwrapObject<CloudQuota>(
+      await request<unknown>('/cloud/quota'),
+      ['quota', 'data'],
+      'cloud quota',
+      (record) =>
+        'limits' in record || 'active_jobs' in record || 'max_concurrent_jobs' in record
+    ),
 };
 
 export function trainingSocketUrl(jobId: string): string {

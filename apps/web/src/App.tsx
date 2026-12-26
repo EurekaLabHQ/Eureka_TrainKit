@@ -11,6 +11,7 @@ const LiveTrainingPage = lazy(() => import('./pages/LiveTrainingPage'));
 const EvaluationCenterPage = lazy(() => import('./pages/EvaluationCenterPage'));
 const ExperimentHistoryPage = lazy(() => import('./pages/ExperimentHistoryPage'));
 const ModelRegistryPage = lazy(() => import('./pages/ModelRegistryPage'));
+const CloudJobsPage = lazy(() => import('./pages/CloudJobsPage'));
 
 function withLoading(node: ReactNode) {
   return <Suspense fallback={<LoadingState label="Loading dashboard page..." />}>{node}</Suspense>;
@@ -29,6 +30,7 @@ export default function App() {
           <Route path="evaluation" element={withLoading(<EvaluationCenterPage />)} />
           <Route path="experiments" element={withLoading(<ExperimentHistoryPage />)} />
           <Route path="registry" element={withLoading(<ModelRegistryPage />)} />
+          <Route path="cloud" element={withLoading(<CloudJobsPage />)} />
         </Route>
       </Routes>
     </BrowserRouter>

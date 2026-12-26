@@ -11,6 +11,8 @@ from typing import Any
 
 import typer
 
+from trainkit.cloud.errors import CloudError
+from trainkit.cloud.security import environment_secrets, redact_mapping, redact_text
 from trainkit.core.errors import TrainKitError
 from trainkit.core.interfaces import TrainingEvent
 from trainkit.data import DataHub
@@ -61,11 +63,17 @@ def command_errors() -> Iterator[None]:
     except (typer.Exit, typer.Abort):
         raise
     except Exception as exc:
+        secrets = environment_secrets()
         if isinstance(exc, TrainKitError):
             code = exc.code
             message = exc.message
             stage = exc.stage
             details = exc.details
+        elif isinstance(exc, CloudError):
+            code = exc.code
+            message = redact_text(exc.message, secrets)
+            stage = None
+            details = redact_mapping(exc.details, secrets)
         elif isinstance(exc, KeyError):
             code = "not_found"
             message = str(exc.args[0]) if exc.args else str(exc)
@@ -86,11 +94,12 @@ def command_errors() -> Iterator[None]:
             message = str(exc) or type(exc).__name__
             stage = None
             details = {"exception_type": type(exc).__name__}
-        typer.echo(f"Error: [{code}] {message}", err=True)
+        typer.echo(f"Error: [{code}] {redact_text(message, secrets)}", err=True)
         if stage:
             typer.echo(f"  Stage: {stage}", err=True)
         if details:
-            typer.echo(f"  Details: {json.dumps(details, default=str)}", err=True)
+            safe_details = redact_mapping(details, secrets)
+            typer.echo(f"  Details: {json.dumps(safe_details, default=str)}", err=True)
         raise typer.Exit(code=1) from exc
 
 

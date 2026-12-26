@@ -4,9 +4,10 @@
 
 1. **Core-first** — the engine in `packages/trainkit` is complete and
    frontend-independent; apps are thin shells over it.
-2. **Local-first** — everything runs on the developer's machine: SQLite +
-   local filesystem and synchronous pipeline execution. No Redis, Celery,
-   Kubernetes, or distributed infrastructure in the MVP.
+2. **Local-first** — local execution uses SQLite + local filesystem and
+   synchronous pipeline execution by default. Optional cloud execution is an
+   explicit adapter, not a distributed-MVP dependency. No Redis, Celery,
+   Kubernetes, or distributed infrastructure is introduced.
 3. **Shared interfaces** — CLI, pipeline, and later web/API consumers use the
    same core contracts.
 4. **Separation of concerns** — configuration, data processing, model
@@ -67,14 +68,15 @@
 | `training` | Unified engine, native sklearn fit, PyTorch loops, events, callbacks, early stopping, logs, checkpoints, seeding | Implemented (CPU integration tests) |
 | `evaluation` | EvalLab accuracy/precision/recall/F1/confusion matrix, averaging strategies, and `EvalLabBackend` pipeline adapter | Implemented |
 | `hardware` | Runtime CPU/CUDA/ROCm/XPU/MPS detection, capability reports, core hardware adapter, and CPU fallback | Implemented; physical accelerator compatibility matrix pending |
+| `cloud` | Provider-neutral `CloudRunner`, optional Sandcovery adapter, durable cloud jobs, quota controls, artifacts, and remote worker packaging | Implemented with mocked tests; live provider validation pending |
 
 ### `apps/`
 
 | App | Responsibility | Status |
 | --- | -------------- | ------ |
-| `apps/cli` | Official `trainkit` command plus legacy `etk`: data, dataset, hardware, model, train, experiment, and evaluate workflows | Implemented |
-| `apps/api` | FastAPI REST + WebSocket transport, local background jobs, structured errors | Implemented |
-| `apps/web` | Responsive React + TypeScript + Tailwind + Recharts dashboard with eight connected pages | Implemented |
+| `apps/cli` | Official `trainkit` command plus legacy `etk`: local and optional cloud workflows | Implemented |
+| `apps/api` | FastAPI REST + WebSocket transport, local background jobs, optional cloud routes, structured errors | Implemented |
+| `apps/web` | Responsive React + TypeScript + Tailwind + Recharts dashboard with local and cloud job pages | Implemented |
 
 ## Dependency boundaries
 
@@ -105,6 +107,9 @@ Enforced by convention and CI review; imports are checked in PRs.
 8. **Pipeline execution is local.** The core orchestrator is synchronous. The
    optional API uses daemon threads for dashboard jobs and does not require a
    worker queue, network service, or distributed runtime.
+9. **Cloud is an optional outer adapter.** `trainkit.cloud` depends on the shared
+   services and provider-neutral models; core training never imports it. The
+   Sandcovery SDK is loaded lazily only when a real provider request is made.
 
 ## Configuration and data flow
 

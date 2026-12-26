@@ -14,6 +14,7 @@ from trainkit.data import DataCleaner
 from trainkit.experiments.manager import ExperimentManager
 from trainkit.hardware import HardwareDetector
 
+from .cloud import cloud_app
 from .common import (
     command_errors,
     get_hub,
@@ -37,6 +38,7 @@ model_app = typer.Typer(help="List and export models")
 hardware_app = typer.Typer(help="Inspect runtime hardware capabilities")
 train_app = typer.Typer(help="Start, resume, and track training runs")
 experiment_app = typer.Typer(help="Query and manage experiments")
+llm_app = typer.Typer(help="Optional Hugging Face LoRA supervised fine-tuning")
 
 app.add_typer(data_app, name="data")
 app.add_typer(dataset_app, name="dataset")
@@ -44,6 +46,8 @@ app.add_typer(model_app, name="model")
 app.add_typer(hardware_app, name="hardware")
 app.add_typer(train_app, name="train")
 app.add_typer(experiment_app, name="experiment")
+app.add_typer(llm_app, name="llm")
+app.add_typer(cloud_app, name="cloud")
 # Backwards-compatible plural spelling used by the original CLI.
 app.add_typer(experiment_app, name="experiments")
 
@@ -416,6 +420,79 @@ def resume_training(
             )
         else:
             print_run_outcome(outcome)
+
+
+# -- optional LLM fine-tuning ---------------------------------------------
+
+
+@llm_app.command("models")
+def list_llm_models(json_output: bool = typer.Option(False, "--json")) -> None:
+    """List optional LLM backends; these are not classification models."""
+    with command_errors():
+        models = get_service().list_llm_models()
+        if json_output:
+            print_json(models)
+            return
+        for model in models:
+            typer.echo(f"  {model['name']}  [{model['framework']}, extra={model['extra']}]  {model['task']}")
+
+
+@llm_app.command("validate")
+def validate_llm_config(
+    config: Path = typer.Option(..., "--config", "-c", exists=True, dir_okay=False, readable=True),
+    json_output: bool = typer.Option(False, "--json"),
+) -> None:
+    """Validate an SFT YAML config without loading weights or downloading data."""
+    with command_errors():
+        result = get_service().validate_llm_config(config)
+        if json_output:
+            print_json(result)
+        else:
+            typer.echo("Valid LLM fine-tuning configuration")
+            for key, value in result.items():
+                if key != "valid":
+                    typer.echo(f"  {key}: {value}")
+
+
+@llm_app.command("finetune")
+def finetune_llm(
+    config: Path = typer.Option(..., "--config", "-c", exists=True, dir_okay=False, readable=True),
+    json_output: bool = typer.Option(False, "--json"),
+) -> None:
+    """Run local LoRA SFT using an explicitly validated YAML configuration."""
+    with command_errors():
+        outcome = get_service().start_llm(
+            config, event_listener=None if json_output else print_training_event
+        )
+        if json_output:
+            print_json(
+                {
+                    "experiment_id": outcome.experiment_id,
+                    "run_id": outcome.run_id,
+                    "metrics": outcome.metrics,
+                    "checkpoints": outcome.training.checkpoints,
+                    "adapter_dir": outcome.training.metadata.get("adapter_dir"),
+                }
+            )
+        else:
+            print_run_outcome(outcome)
+            typer.echo(f"  Adapter: {outcome.training.metadata.get('adapter_dir')}")
+
+
+@llm_app.command("export")
+def export_llm_adapter(
+    experiment_id: str = typer.Argument(...),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Destination adapter directory"),
+    json_output: bool = typer.Option(False, "--json"),
+) -> None:
+    """Export a persisted PEFT adapter and tokenizer without merging base weights."""
+    with command_errors():
+        result = get_service().export_llm_adapter(experiment_id, output)
+        if json_output:
+            print_json(result)
+        else:
+            typer.echo(f"Exported LLM adapter {result['checkpoint']}")
+            typer.echo(f"  Output: {result['output']}")
 
 
 # -- experiments ----------------------------------------------------------

@@ -158,10 +158,17 @@ passed with the known unrelated ImageFolder test deselected; the minimal venv
 reports 235 passed and 6 skipped with the same deselection. Active API jobs are
 process-local; persisted experiment history survives restarts.
 
-## Phase 5 — LLM fine-tuning
+## Phase 5 — LLM fine-tuning (optional backend implemented)
 
-- Hugging Face Transformers + PEFT model/training adapters (extra `[dl]`)
-- Example under `examples/llm_finetuning/`
+- Lazy Hugging Face Transformers + Datasets + PEFT LoRA backend (extra `[llm]`)
+- Shared training events/results, memory checks, checkpoint and adapter export
+- CLI `llm` commands, persistent experiment metadata, and local example
+- Mock-based integration and safety tests; physical model/accelerator validation
+  remains separate
+
+**Status: implemented with limitations** — LLM resume, generation evaluation,
+and dashboard exposure are not yet implemented. No compatibility is claimed for
+untested models or accelerators. See `docs/llm_finetuning.md`.
 
 ## Phase 6 — Hardware backend validation
 

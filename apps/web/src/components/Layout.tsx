@@ -12,6 +12,7 @@ const navigation = [
   { to: '/evaluation', label: 'Evaluation Center' },
   { to: '/experiments', label: 'Experiment History' },
   { to: '/registry', label: 'Model Registry' },
+  { to: '/cloud', label: 'Cloud Jobs' },
 ];
 
 export default function Layout() {

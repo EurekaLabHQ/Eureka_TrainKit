@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from trainkit.cloud.errors import CloudError
+from trainkit.cloud.security import environment_secrets, redact_mapping, redact_text
 from trainkit.core.errors import TrainKitError
 
 
@@ -45,39 +47,49 @@ def json_safe(value: Any) -> Any:
 
 
 def error_payload(exc: Exception) -> dict[str, Any]:
+    secrets = environment_secrets()
     if isinstance(exc, TrainKitError):
         return json_safe(
             {
                 "code": exc.code,
-                "message": exc.message,
+                "message": redact_text(exc.message, secrets),
                 "stage": exc.stage,
-                "details": exc.details,
+                "details": redact_mapping(exc.details, secrets),
+            }
+        )
+    if isinstance(exc, CloudError):
+        return json_safe(
+            {
+                "code": exc.code,
+                "message": redact_text(exc.message, secrets),
+                "stage": None,
+                "details": redact_mapping(exc.details, secrets),
             }
         )
     if isinstance(exc, KeyError):
         return {
             "code": "not_found",
-            "message": str(exc.args[0]) if exc.args else str(exc),
+            "message": redact_text(str(exc.args[0]) if exc.args else str(exc), secrets),
             "stage": None,
             "details": {},
         }
     if isinstance(exc, ImportError):
         return {
             "code": "dependency_missing",
-            "message": str(exc),
+            "message": redact_text(str(exc), secrets),
             "stage": None,
             "details": {},
         }
     if isinstance(exc, (OSError, ValueError, TypeError)):
         return {
             "code": "validation_error",
-            "message": str(exc),
+            "message": redact_text(str(exc), secrets),
             "stage": None,
             "details": {},
         }
     return {
         "code": "internal_error",
-        "message": str(exc) or type(exc).__name__,
+        "message": redact_text(str(exc) or type(exc).__name__, secrets),
         "stage": None,
         "details": {"exception_type": type(exc).__name__},
     }

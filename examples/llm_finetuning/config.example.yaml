@@ -1,0 +1,60 @@
+# Replace model.source with a local causal-LM directory before training.
+# The example is offline by default and never downloads weights implicitly.
+experiment_name: local-lora-example
+model:
+  source: ./small-causal-lm
+  local_files_only: true
+  trust_remote_code: false
+  torch_dtype: auto
+tokenizer:
+  name_or_path: null
+  use_fast: true
+  padding_side: right
+dataset:
+  source: ./data.example.jsonl
+  source_type: local
+  # For a Hub dataset, use source_type: hf, local_files_only: false,
+  # and set the top-level allow_download: true explicitly.
+  local_files_only: true
+formatting:
+  prompt_column: prompt
+  completion_column: completion
+  messages_column: messages
+  max_seq_length: 256
+training:
+  epochs: 1
+  batch_size: 1
+  gradient_accumulation_steps: 4
+  learning_rate: 0.0002
+  warmup_ratio: 0.0
+  weight_decay: 0.0
+  logging_steps: 1
+  validation_size: 0.0
+  seed: 42
+  fp16: false
+  bf16: false
+lora:
+  r: 8
+  lora_alpha: 16
+  lora_dropout: 0.05
+  target_modules: null
+  bias: none
+  task_type: CAUSAL_LM
+hardware:
+  device: cpu
+  required: false
+  # Provide a conservative estimate for the selected model and batch shape.
+  # Training fails closed if this is omitted unless explicitly overridden.
+  estimated_training_memory_bytes: 2147483648
+  memory_safety_margin: 1.2
+  allow_unverified_memory: false
+quantization:
+  load_in_8bit: false
+  load_in_4bit: false
+checkpoint:
+  directory: null
+  save_strategy: epoch
+  save_steps: 100
+  save_total_limit: 3
+output_dir: ./artifacts
+allow_download: false

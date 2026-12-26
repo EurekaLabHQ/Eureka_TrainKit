@@ -27,6 +27,7 @@ to `127.0.0.1:8000`. The dashboard routes are:
 | `/evaluation`  | Evaluation Center      | On-demand EvalLab runs, persisted metrics, matrices, and per-class charts |
 | `/experiments` | Experiment History     | Details, runs, logs, reports, and metadata deletion                       |
 | `/registry`    | Model Registry         | Persisted checkpoints and workspace exports                               |
+| `/cloud`       | Cloud Jobs             | Real cloud status, quota, logs, metrics, artifacts, cancel, and resume     |
 
 Every data view has loading, error, retry, and empty states. A missing backend
 or an empty workspace is shown explicitly rather than replaced with sample
@@ -70,3 +71,5 @@ and registry export.
   compatibility still requires target-machine validation.
 - The API is intended for a trusted local developer environment and has no
   authentication or multi-user isolation.
+- Cloud Jobs reads real `CloudJobService` state. Sandcovery provider behavior is
+  mocked in tests; no live cloud or paid routing compatibility is claimed.

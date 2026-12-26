@@ -1,0 +1,4 @@
+{"prompt":"Summarize in one sentence: TrainKit trains local models.","completion":"TrainKit trains local models."}
+{"prompt":"Classify the sentiment: I love this framework.","completion":"positive"}
+{"prompt":"Classify the sentiment: This is confusing.","completion":"negative"}
+{"prompt":"Write a short greeting for a developer.","completion":"Hello, developer!"}

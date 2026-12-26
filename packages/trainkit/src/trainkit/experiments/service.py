@@ -7,6 +7,7 @@ Typer commands should call this service rather than implementing ML workflows.
 
 from __future__ import annotations
 
+import math
 import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -764,6 +765,285 @@ class TrainKitService:
         destination.parent.mkdir(parents=True, exist_ok=True)
         if source.resolve() != destination.resolve():
             shutil.copy2(source, destination)
+        return {
+            "experiment_id": experiment_id,
+            "checkpoint": selected["name"],
+            "source": str(source),
+            "output": str(destination),
+        }
+
+    @staticmethod
+    def list_llm_models() -> list[dict[str, str]]:
+        """List optional LLM backends without exposing them to classification runners."""
+        return [
+            {
+                "name": "lora",
+                "framework": "transformers",
+                "extra": "llm",
+                "task": "supervised_fine_tuning",
+            }
+        ]
+
+    def validate_llm_config(self, config_source: Any) -> dict[str, Any]:
+        """Validate an SFT config without loading a model or accessing the Hub."""
+        config, _ = self._load_llm_config(config_source)
+        return {
+            "valid": True,
+            "experiment_name": config.experiment_name,
+            "model": config.model.source,
+            "dataset_source_type": config.dataset.source_type,
+            "device": config.hardware.device,
+            "output_dir": str(config.output_dir),
+            "allow_download": config.allow_download,
+        }
+
+    @staticmethod
+    def _resolve_llm_paths(config: Any, base_dir: Path) -> Any:
+        """Resolve local SFT paths relative to the configuration file."""
+        from pathlib import Path as _Path
+
+        def resolve(value: str | _Path | None) -> str | None:
+            if value is None:
+                return None
+            path = _Path(value)
+            return str(path if path.is_absolute() else base_dir / path)
+
+        def resolve_model_source(value: str) -> str:
+            path = _Path(value)
+            if path.is_absolute():
+                return str(path)
+            candidate = base_dir / path
+            if candidate.exists() or value.startswith((".", "~")):
+                return str(candidate)
+            return value
+
+        dataset_source = config.dataset.source
+        if dataset_source is not None and config.dataset.source_type != "hf":
+            dataset_source = resolve(dataset_source)
+        tokenizer_path = config.tokenizer.name_or_path
+        if tokenizer_path is not None:
+            tokenizer_path = resolve_model_source(tokenizer_path)
+        checkpoint_directory = config.checkpoint.directory
+        if checkpoint_directory is not None:
+            checkpoint_directory = resolve(checkpoint_directory)
+        updated = config.model_copy(
+            update={
+                "model": config.model.model_copy(update={"source": resolve_model_source(config.model.source)}),
+                "dataset": config.dataset.model_copy(update={"source": dataset_source}),
+                "tokenizer": config.tokenizer.model_copy(update={"name_or_path": tokenizer_path}),
+                "checkpoint": config.checkpoint.model_copy(update={"directory": checkpoint_directory}),
+                "output_dir": resolve(config.output_dir),
+            }
+        )
+        # model_copy does not run validators; rebuild so Path fields remain typed.
+        return type(config).model_validate(updated.model_dump())
+
+    def _load_llm_config(self, source: Any) -> tuple[Any, Path]:
+        from ..llm.config import load_llm_config
+
+        if isinstance(source, Mapping) and not isinstance(source, dict):
+            source = dict(source)
+        config = load_llm_config(source)
+        base_dir = Path(source).parent.resolve() if isinstance(source, (str, Path)) else self.workspace
+        return self._resolve_llm_paths(config, base_dir), base_dir
+
+    @staticmethod
+    def _llm_experiment_config(config: Any, base_dir: Path) -> ExperimentConfig:
+        """Create a persisted core-config view without weakening classification validation."""
+        from ..core.config import (
+            DatasetConfig,
+            EvaluationConfig,
+        )
+        from ..core.config import (
+            HardwareConfig as CoreHardwareConfig,
+        )
+        from ..core.config import (
+            TrainingConfig as CoreTrainingConfig,
+        )
+        from ..llm.config import config_for_storage
+
+        dataset = config.dataset
+        if dataset.records is not None:
+            dataset_config = DatasetConfig(
+                name="llm-dataset",
+                source_type="memory",
+                source="memory",
+                options={
+                    "record_count": len(dataset.records),
+                    "records_artifact": "datasets/llm-dataset",
+                },
+            )
+        elif dataset.source_type == "hf":
+            dataset_config = DatasetConfig(
+                name="llm-dataset",
+                source_type="hf",
+                source=dataset.source or "",
+                options={"split": dataset.split, "name": dataset.name, "revision": dataset.revision},
+            )
+        else:
+            suffix = Path(dataset.source or "").suffix.lower()
+            dataset_config = DatasetConfig(
+                name="llm-dataset",
+                source_type="csv" if suffix == ".csv" else "json",
+                source=dataset.source or "",
+                options={"formatting": config.formatting.model_dump(mode="json")},
+            )
+        return ExperimentConfig(
+            name=config.experiment_name,
+            description="Hugging Face LoRA supervised fine-tuning",
+            project=ProjectConfig(name=config.experiment_name, root=base_dir),
+            dataset=dataset_config,
+            model=ModelConfig(
+                name="lora",
+                framework="transformers",
+                hyperparameters={"llm": config_for_storage(config)},
+            ),
+            training=CoreTrainingConfig(
+                trainer="huggingface_lora_sft",
+                epochs=max(1, math.ceil(config.training.epochs)),
+                batch_size=config.training.batch_size,
+                learning_rate=config.training.learning_rate,
+                test_size=config.training.validation_size or 0.2,
+                random_state=config.training.seed,
+                device=config.hardware.device,
+                hyperparameters={"backend": "huggingface_lora_sft"},
+            ),
+            hardware=CoreHardwareConfig(
+                device=config.hardware.device,
+                required=config.hardware.required,
+                mixed_precision=config.training.fp16 or config.training.bf16,
+                options={
+                    "estimated_training_memory_bytes": config.hardware.estimated_training_memory_bytes,
+                    "allow_unverified_memory": config.hardware.allow_unverified_memory,
+                },
+            ),
+            evaluation=EvaluationConfig(metrics=["loss"]),
+            tags=["llm", "lora", "sft"],
+        )
+
+    def _associate_llm_dataset(self, experiment_id: str, config: Any) -> None:
+        """Record read-only dataset provenance and a reproducible version identifier."""
+        import hashlib
+        import json
+
+        dataset = config.dataset
+        if dataset.records is not None:
+            payload = json.dumps(dataset.records, ensure_ascii=False, default=str, sort_keys=True)
+            version = "llm-" + hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
+            relative = Path("datasets/llm-dataset") / f"{version}.json"
+            destination = self.manager.artifacts.artifact_path(experiment_id, relative.as_posix())
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(payload, encoding="utf-8")
+            self.manager.associate_dataset(
+                experiment_id,
+                "llm-dataset",
+                version,
+                artifact_path=relative.as_posix(),
+                metadata={"records": len(dataset.records), "source_type": "memory"},
+            )
+            return
+        if dataset.source_type == "hf":
+            identity = f"{dataset.source}:{dataset.name}:{dataset.split}:{dataset.revision}"
+            version = "hf-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
+            self.manager.associate_dataset(
+                experiment_id,
+                "llm-dataset",
+                version,
+                metadata={"source_type": "hf", "source": dataset.source, "split": dataset.split},
+            )
+            return
+        source = Path(dataset.source or "")
+        digest = hashlib.sha256()
+        if source.is_file():
+            with source.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        version = "local-" + (digest.hexdigest()[:12] or "unknown")
+        self.manager.associate_dataset(
+            experiment_id,
+            "llm-dataset",
+            version,
+            source_path=source if source.is_file() else None,
+            metadata={"source_type": "local", "source": str(source)},
+        )
+
+    def start_llm(
+        self,
+        config_source: Any,
+        *,
+        event_listener: EventListener | None = None,
+        run_listener: RunListener | None = None,
+        runtime: Any | None = None,
+        hardware_checker: Any | None = None,
+    ) -> RunOutcome:
+        """Train and persist an optional Hugging Face LoRA SFT experiment."""
+        from ..llm.trainer import LLMFineTuningEngine
+
+        config, base_dir = self._load_llm_config(config_source)
+        experiment_config = self._llm_experiment_config(config, base_dir)
+        experiment_id = str(self.manager.create(experiment_config))
+        run_id = self.manager.start_run(experiment_id)
+        if run_listener is not None:
+            run_listener(experiment_id, run_id)
+        try:
+            self._associate_llm_dataset(experiment_id, config)
+            log_dir = self.manager.artifacts.artifact_path(experiment_id, f"llm/run-{run_id}")
+            engine = LLMFineTuningEngine(
+                config,
+                runtime=runtime,
+                hardware_checker=hardware_checker,
+                listeners=[event_listener] if event_listener is not None else [],
+                log_file=log_dir / "training_log.jsonl",
+            )
+            training = engine.train()
+            evaluation = EvaluationResult(
+                metrics={},
+                details={
+                    "task": "supervised_fine_tuning",
+                    "adapter_dir": training.metadata.get("adapter_dir"),
+                    "note": "SFT uses training loss; classification metrics are not applicable.",
+                },
+            )
+            self.manager.record_training_result(experiment_id, training, run_id=run_id)
+            self.manager.record_evaluation(experiment_id, evaluation, run_id=run_id)
+            self.manager.finish_run(run_id, experiment_id, "completed")
+            return RunOutcome(experiment_id, run_id, training, evaluation)
+        except Exception as exc:
+            self.manager.finish_run(run_id, experiment_id, "failed", error=str(exc))
+            raise
+
+    def export_llm_adapter(
+        self,
+        experiment_id: str,
+        output: str | Path | None = None,
+    ) -> dict[str, str]:
+        """Export a persisted PEFT adapter directory without merging base weights."""
+        from ..llm.trainer import export_adapter_directory
+
+        details = self.manager.history(experiment_id)
+        payload = details.get("config", {}).get("model", {}).get("hyperparameters", {}).get("llm")
+        if not isinstance(payload, dict):
+            raise KeyError(f"Experiment is not an LLM fine-tuning experiment: {experiment_id}")
+        base_model = str(payload.get("model", {}).get("source", ""))
+        candidates = [
+            item
+            for item in self.manager.get_checkpoints(experiment_id)
+            if item.get("metadata", {}).get("export_format") == "peft_lora_adapter"
+        ]
+        if not candidates:
+            raise KeyError(f"No LLM adapter checkpoint found for experiment {experiment_id}")
+        selected = candidates[-1]
+        source = Path(selected["path"])
+        if not source.is_absolute():
+            source = self.manager.artifacts.artifact_path(experiment_id, source)
+        if not source.is_dir():
+            raise FileNotFoundError(f"LLM adapter artifact does not exist: {source}")
+        destination = Path(output) if output is not None else self.workspace / "exports" / experiment_id / "adapter"
+        export_adapter_directory(
+            source,
+            destination,
+            metadata={"experiment_id": experiment_id, "base_model": base_model},
+        )
         return {
             "experiment_id": experiment_id,
             "checkpoint": selected["name"],

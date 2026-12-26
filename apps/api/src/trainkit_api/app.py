@@ -24,6 +24,7 @@ from trainkit.experiments.manager import ExperimentManager
 from trainkit.experiments.service import RunOutcome, TrainKitService
 from trainkit.hardware import HardwareDetector
 
+from .cloud import register_cloud_routes
 from .jobs import EventBroker, TrainingJobManager
 from .schemas import (
     DatasetBuildRequest,
@@ -512,6 +513,7 @@ def create_app(
         except (WebSocketDisconnect, RuntimeError):
             return
 
+    register_cloud_routes(app)
     return app
 
 
