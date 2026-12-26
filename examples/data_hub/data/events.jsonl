@@ -1,0 +1,4 @@
+{"user": "alice", "action": "login"}
+{"user": "bob", "action": "logout"}
+not valid json
+{"user": "alice", "action": "login"}

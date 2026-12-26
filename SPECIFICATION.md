@@ -186,6 +186,16 @@ Workspace resolution: `ETK_WORKSPACE` environment variable, default `.`.
 | `etk experiments list [--status S]` | List experiments, newest first |
 | `etk experiments show ID` | Show experiment details and run count |
 | `etk experiments delete ID [--yes]` | Delete an experiment (asks unless `--yes`) |
+| `etk data import SOURCE [--name N] [--format F] [--hub DIR]` | Import a file, directory, or archive as a new immutable dataset |
+| `etk data list [--hub DIR]` | List datasets in the hub |
+| `etk data show ID [--hub DIR]` | Show dataset metadata and processed versions |
+| `etk data validate SOURCE [--format F]` | Validate a source read-only; exit 1 when invalid |
+| `etk data inspect SOURCE [--format F]` | Inspect fields, types, labels, and preview read-only |
+| `etk data clean ID [--config FILE] [--validate-only] [--hub DIR]` | Clean into a new processed version, or project changes only |
+
+Data hub resolution: `--hub` option, `ETK_DATA_HUB` environment variable,
+default `./data_hub`. See [docs/data.md](docs/data.md) for formats, the
+cleaning config schema, and safety limits.
 
 ## Storage schema
 

@@ -1,0 +1,5 @@
+# Standard cleaning: normalize strings, drop incomplete rows, drop duplicates.
+operations:
+  - normalize
+  - drop_missing
+  - drop_duplicates

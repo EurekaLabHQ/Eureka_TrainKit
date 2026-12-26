@@ -24,10 +24,11 @@ scripts/       Developer utility scripts
 | Path | Contents | Status |
 | ---- | -------- | ------ |
 | `packages/trainkit` | Core engine: interfaces, config, registry, storage, experiments | Implemented |
-| `apps/cli` | Typer CLI (`etk`) | Implemented |
+| `packages/trainkit/data` | DataHub + DataCleaner: local import, inspection, cleaning | Implemented |
+| `apps/cli` | Typer CLI (`etk`, incl. `etk data`) | Implemented |
 | `apps/api` | FastAPI backend | Planned (Phase 3) |
 | `apps/web` | React + TypeScript + Tailwind dashboard shell | Scaffold only |
-| `packages/trainkit/{data,models,training,evaluation,hardware}` | Adapters and engines | Planned (Phase 2+) |
+| `packages/trainkit/{models,training,evaluation,hardware}` | Adapters and engines | Planned (Phase 2+) |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for module responsibilities and
 dependency boundaries, and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)
@@ -73,12 +74,21 @@ Core engine example (YAML configuration + local pipeline events):
 python examples/core_engine/run_pipeline.py
 ```
 
+DataHub / DataCleaner example (local dataset import, inspection, cleaning):
+
+```bash
+python examples/data_hub/run_data_hub.py
+etk data import examples/data_hub/data/people.csv
+etk data clean <dataset_id> --config examples/data_hub/cleaning/standard.yaml
+```
+
 ## Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — layers, module responsibilities, dependency rules
 - [SPECIFICATION.md](SPECIFICATION.md) — config schema, CLI commands, storage schema
 - [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) — phased roadmap and status
 - [CONTRIBUTING.md](CONTRIBUTING.md) — development workflow and standards
+- [docs/data.md](docs/data.md) — DataHub and DataCleaner guide
 
 ## License
 

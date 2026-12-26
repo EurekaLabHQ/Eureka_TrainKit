@@ -1,9 +1,47 @@
-"""Data processing package — PLANNED, not yet implemented.
+"""Local dataset import, inspection, and configurable cleaning.
 
-Responsibility: dataset adapters (CSV, JSON, Hugging Face), train/test
-splitting, and preprocessing pipelines. Implementations must satisfy
-``trainkit.core.interfaces.Dataset`` and register via
-``trainkit.core.registry`` under the ``datasets`` category.
-
-Original datasets are never modified.
+DataHub preserves original inputs and generates metadata. DataCleaner writes
+processed versions and quality reports without modifying raw datasets.
 """
+
+from .cleaner import DataCleaner, load_cleaning_config
+from .errors import DataError, DataSafetyError, DataValidationError, UnsupportedFormatError
+from .hub import DataHub
+from .models import (
+    CleaningConfig,
+    CleaningOperation,
+    CleaningResult,
+    DataFormat,
+    DataLimits,
+    DatasetInspection,
+    DatasetMetadata,
+    DatasetStats,
+    NormalizeConfig,
+    ProcessedDatasetMetadata,
+    QualityIssue,
+    QualityReport,
+    ValidationReport,
+)
+
+__all__ = [
+    "CleaningConfig",
+    "CleaningOperation",
+    "CleaningResult",
+    "DataCleaner",
+    "DataError",
+    "DataFormat",
+    "DataHub",
+    "DataLimits",
+    "DataSafetyError",
+    "DataValidationError",
+    "DatasetInspection",
+    "DatasetMetadata",
+    "DatasetStats",
+    "NormalizeConfig",
+    "ProcessedDatasetMetadata",
+    "QualityIssue",
+    "QualityReport",
+    "UnsupportedFormatError",
+    "ValidationReport",
+    "load_cleaning_config",
+]

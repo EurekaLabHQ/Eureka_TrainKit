@@ -41,6 +41,22 @@ Phase 0 restructure).
 
 **Status: complete** — 69 tests pass; no distributed execution.
 
+## DataHub and DataCleaner increment (complete)
+
+- Local dataset import for CSV, JSON, JSONL, TXT, and ImageFolder, plus safe
+  ZIP/tar extraction with traversal, link, encryption, and size-limit checks
+- Immutable original copies, dataset metadata, inspection, and read-only
+  validation (`DataHub`)
+- Configurable cleaning (normalize, drop missing/duplicates/malformed, fill
+  missing) with before/after quality reports and processed versions
+  (`DataCleaner`)
+- `etk data` CLI commands: import, list, show, validate, inspect, clean
+- Unit and CLI tests; runnable example under `examples/data_hub/`;
+  [docs/data.md](docs/data.md)
+
+**Status: complete** — originals are never modified; validation-only runs
+write nothing; no visual annotation platform.
+
 ## Phase 2 — Model and dataset adapters (next)
 
 - CSV dataset adapter implementing `DatasetAdapter`

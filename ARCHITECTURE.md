@@ -34,7 +34,8 @@
 │  core         — interfaces, IDs, errors, events  │
 │  core.pipeline— explicit local state machine     │
 │  storage      — SQLite metadata + artifact store │
-│  data/models/training/evaluation/hardware         │
+│  data         — DataHub + DataCleaner (local datasets)│
+│  models/training/evaluation/hardware                  │
 │               — adapter implementations (planned)│
 └────────────────────┬─────────────────────────────┘
                      │ depends on
@@ -58,7 +59,8 @@
 | `storage.sqlite` | Experiment/run/metric metadata in SQLite (raw `sqlite3`) | Implemented |
 | `storage.filesystem` | Artifact storage under the workspace (checkpoints, logs) | Implemented |
 | `experiments.manager` | `ExperimentManager`: create/list/delete experiments, start/finish runs | Implemented |
-| `data` | Dataset adapter implementations, splitting, preprocessing | Planned |
+| `data` | DataHub (immutable import, inspection, validation, safe archives) and DataCleaner (configurable cleaning, quality reports, processed versions) for CSV/JSON/JSONL/TXT/ImageFolder | Implemented |
+| `data` (training adapter) | Dataset adapter implementations, splitting, preprocessing | Planned |
 | `models` | Model adapter implementations (sklearn, PyTorch, HF/PEFT) | Planned |
 | `training` | Training backend implementations, checkpointing, seeding | Planned |
 | `evaluation` | Evaluation backend implementations and metrics | Planned |
