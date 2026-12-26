@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core.config import ExperimentConfig
+from ..core.identifiers import ExperimentId
 from ..storage.filesystem import FilesystemArtifactStore
 from ..storage.sqlite import SQLiteStorage
 
@@ -28,9 +29,11 @@ class ExperimentManager:
 
     # -- experiment lifecycle -----------------------------------------
 
-    def create(self, config: ExperimentConfig) -> str:
-        """Register a new experiment. Returns experiment ID."""
-        experiment_id = str(uuid.uuid4())
+    def create(self, config: ExperimentConfig) -> ExperimentId:
+        """Register a new experiment. Returns a unified experiment ID."""
+        if config.name is None:
+            raise ValueError("Experiment name is required")
+        experiment_id = ExperimentId.generate()
         self.metadata.create_experiment(
             experiment_id=experiment_id,
             name=config.name,
@@ -39,18 +42,18 @@ class ExperimentManager:
         )
         return experiment_id
 
-    def get(self, experiment_id: str) -> dict[str, Any] | None:
+    def get(self, experiment_id: ExperimentId | str) -> dict[str, Any] | None:
         return self.metadata.get_experiment(experiment_id)
 
     def list(self, status: str | None = None) -> list[dict[str, Any]]:
         return self.metadata.list_experiments(status=status)
 
-    def delete(self, experiment_id: str) -> bool:
+    def delete(self, experiment_id: ExperimentId | str) -> bool:
         return self.metadata.delete_experiment(experiment_id)
 
     # -- run lifecycle ------------------------------------------------
 
-    def start_run(self, experiment_id: str) -> str:
+    def start_run(self, experiment_id: ExperimentId | str) -> str:
         """Begin a new run for an experiment. Returns run ID."""
         if self.metadata.get_experiment(experiment_id) is None:
             raise KeyError(f"Experiment not found: {experiment_id}")
@@ -62,7 +65,7 @@ class ExperimentManager:
     def finish_run(
         self,
         run_id: str,
-        experiment_id: str,
+        experiment_id: ExperimentId | str,
         status: str,
         metrics: dict[str, float] | None = None,
         error: str | None = None,
@@ -75,7 +78,7 @@ class ExperimentManager:
     def get_run(self, run_id: str) -> dict[str, Any] | None:
         return self.metadata.get_run(run_id)
 
-    def list_runs(self, experiment_id: str) -> list[dict[str, Any]]:
+    def list_runs(self, experiment_id: ExperimentId | str) -> list[dict[str, Any]]:
         return self.metadata.list_runs(experiment_id)
 
     # -- health -------------------------------------------------------

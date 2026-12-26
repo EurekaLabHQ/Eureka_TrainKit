@@ -1,0 +1,31 @@
+{
+  "additionalProperties": false,
+  "description": "Evaluation backend and metric selection.",
+  "properties": {
+    "evaluator": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional evaluation adapter name",
+      "title": "Evaluator"
+    },
+    "metrics": {
+      "description": "Metrics requested from the evaluation backend",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Metrics",
+      "type": "array"
+    }
+  },
+  "title": "EvaluationConfig",
+  "type": "object"
+}

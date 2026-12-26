@@ -3,10 +3,35 @@
 This document defines the contracts TrainKit exposes. Implementations must
 match these specs; changes require updating this document and the tests.
 
-## Experiment configuration
+## Core configuration
 
-Top-level model: `trainkit.core.config.ExperimentConfig` (Pydantic v2,
-`extra="forbid"` — unknown fields are rejected).
+The canonical pipeline model is `trainkit.core.config.CoreConfig` (also
+available as `TrainKitConfig` and `PipelineConfig`). It is a Pydantic v2 model
+with `extra="forbid"`; unknown fields are rejected at the boundary.
+
+`CoreConfig` contains six sections:
+
+| Section | Model | Required |
+| ------- | ----- | -------- |
+| `project` | `ProjectConfig` | yes |
+| `dataset` | `DatasetConfig` | yes |
+| `model` | `ModelConfig` | yes |
+| `training` | `TrainingConfig` | no; defaults are provided |
+| `hardware` | `HardwareConfig` | no; defaults are provided |
+| `evaluation` | `EvaluationConfig` | no; defaults are provided |
+
+If `name` is omitted, it is derived from `project.name`. The original
+`ExperimentConfig` remains available for experiment registration and accepts
+the original `name`/`dataset`/`training` shape.
+
+### `ProjectConfig`
+
+| Field | Type | Default | Rules |
+| ----- | ---- | ------- | ----- |
+| `name` | str | required | non-empty |
+| `description` | str | `""` | — |
+| `root` | Path \| null | `null` | base for relative local data paths |
+| `tags` | list[str] | `[]` | free-form tags |
 
 ### `DatasetConfig`
 
@@ -14,34 +39,140 @@ Top-level model: `trainkit.core.config.ExperimentConfig` (Pydantic v2,
 | ----- | ---- | -------- | ----- |
 | `name` | str | yes | non-empty |
 | `source_type` | `csv` \| `json` \| `hf` \| `memory` | yes | enum |
-| `source` | str | yes | non-empty; for `csv`/`json` the file must exist |
-| `target_column` | str \| null | no | target column for supervised learning |
-| `feature_columns` | list[str] \| null | no | null = all columns except target |
+| `source` | str | yes | non-empty; local files must exist |
+| `target_column` | str \| null | no | target column |
+| `feature_columns` | list[str] \| null | no | non-empty, unique names |
+| `adapter` | str \| null | no | dataset adapter name |
+| `options` | dict | `{}` | adapter-specific options |
+
+### `ModelConfig`
+
+| Field | Type | Default | Rules |
+| ----- | ---- | ------- | ----- |
+| `name` | str | required | non-empty |
+| `adapter` | str \| null | `null` | model adapter name |
+| `framework` | str \| null | `null` | optional framework name |
+| `hyperparameters` | dict | `{}` | model-specific values |
 
 ### `TrainingConfig`
 
 | Field | Type | Default | Rules |
 | ----- | ---- | ------- | ----- |
-| `trainer` | str | — | non-empty; must name a registered trainer adapter |
-| `evaluator` | str | — | non-empty; must name a registered evaluator |
-| `hyperparameters` | dict | `{}` | model-specific |
+| `trainer` | str \| null | `null` | legacy training backend name |
+| `evaluator` | str \| null | `null` | legacy evaluation backend name |
+| `hyperparameters` | dict | `{}` | training-specific values |
 | `test_size` | float | `0.2` | `0 < test_size < 1` |
-| `random_state` | int \| null | `42` | seed for reproducibility |
-| `device` | `auto` \| `cpu` \| `cuda` \| `mps` | `auto` | enum |
+| `random_state` | int \| null | `42` | reproducibility seed |
+| `device` | `auto` \| `cpu` \| `cuda` \| `mps` | `auto` | legacy device preference |
+| `epochs` | int | `1` | `>= 1` |
+| `batch_size` | int | `32` | `>= 1` |
+| `learning_rate` | float \| null | `null` | `> 0` when provided |
+| `shuffle` | bool | `true` | — |
 
-### `ExperimentConfig`
+### `HardwareConfig`
 
-| Field | Type | Default |
-| ----- | ---- | ------- |
-| `name` | str | required, non-empty |
-| `description` | str | `""` |
-| `dataset` | DatasetConfig | required |
-| `training` | TrainingConfig | required |
-| `tags` | list[str] | `[]` |
+| Field | Type | Default | Rules |
+| ----- | ---- | ------- | ----- |
+| `device` | `auto` \| `cpu` \| `cuda` \| `mps` | `auto` | requested device |
+| `adapter` | str \| null | `null` | hardware adapter name |
+| `num_workers` | int | `0` | `>= 0` |
+| `mixed_precision` | bool | `false` | — |
+| `options` | dict | `{}` | adapter-specific options |
 
-A JSON Schema for this model is generated at
-`configs/schemas/experiment.schema.json` via
+### `EvaluationConfig`
+
+| Field | Type | Default | Rules |
+| ----- | ---- | ------- | ----- |
+| `evaluator` | str \| null | `null` | evaluation backend name |
+| `metrics` | list[str] | `["accuracy"]` | non-empty, unique names |
+
+### YAML API
+
+```python
+from trainkit.core import dump_yaml_config, load_config, load_yaml_config
+
+config = load_yaml_config("examples/core_engine/pipeline.yaml")
+config = load_config({"project": {"name": "demo"}, ...})
+dump_yaml_config(config, "validated.yaml")
+```
+
+YAML is parsed with `yaml.safe_load`; JSON is accepted as a YAML subset. For a
+file-based configuration, a missing `project.root` defaults to the YAML file's
+directory. Relative CSV/JSON sources are resolved against that root and must
+exist. Loading and validation failures raise `ConfigError` with `code`,
+`message`, `details`, and a structured `errors` list. See
+`configs/schemas/*.schema.json` for generated schemas; regenerate them with
 `python scripts/generate_config_schema.py`.
+
+## Unified experiment identifier
+
+`trainkit.core.identifiers.ExperimentId` is a validated UUID string subclass.
+Use `ExperimentId.generate()` or `new_experiment_id()`; it remains compatible
+with existing SQLite and filesystem string APIs. `ExperimentManager.create()`
+returns this type. Invalid UUID strings are rejected rather than creating
+inconsistent identifiers.
+
+## Adapter contracts
+
+All pipeline adapters are defined in `trainkit.core.interfaces`:
+
+| Contract | Required operations | Result/data types |
+| -------- | ------------------- | ----------------- |
+| `DatasetAdapter` | `name`, `load(config)`, `split(data, ...)` | `DatasetSplit` |
+| `ModelAdapter` | `name`, `fit(...)`, `predict(model, data)` | fitted model / predictions |
+| `TrainingBackend` | `name`, `train(model, split, config, hardware)` | `TrainingResult` |
+| `EvaluationBackend` | `name`, `evaluate(model, result, split, config)` | `EvaluationResult` |
+| `HardwareAdapter` | `name`, `resolve(config)` | `HardwareContext` |
+
+`PipelineAdapters` groups the five contracts. `DatasetSplit`,
+`TrainingResult`, `EvaluationResult`, and `HardwareContext` are dataclasses.
+The original `Dataset`, `Trainer`, and `Evaluator` names remain aliases for
+backwards compatibility; new pipeline implementations should use the explicit
+adapter names above. Adapters must not modify original datasets, and hardware
+adapters must only resolve hardware they have actually tested.
+
+## Pipeline lifecycle
+
+`PipelineState` values are uppercase:
+
+```
+PENDING → VALIDATING → PREPARING → RUNNING → EVALUATING → COMPLETED
+```
+
+The complete explicit transition table is:
+
+| Current | Allowed targets |
+| ------- | --------------- |
+| `PENDING` | `VALIDATING`, `FAILED`, `CANCELLED` |
+| `VALIDATING` | `PREPARING`, `FAILED`, `CANCELLED` |
+| `PREPARING` | `RUNNING`, `FAILED`, `CANCELLED` |
+| `RUNNING` | `EVALUATING`, `FAILED`, `CANCELLED` |
+| `EVALUATING` | `COMPLETED`, `FAILED`, `CANCELLED` |
+| `COMPLETED`, `FAILED`, `CANCELLED` | none (terminal) |
+
+Invalid edges raise `InvalidTransitionError` with `current` and `target`
+details. `PipelineStateMachine` can be used independently for state-transition
+tests.
+
+`PipelineOrchestrator` executes synchronously in the calling process:
+
+```python
+pipeline = PipelineOrchestrator(config, adapters)
+unsubscribe = pipeline.subscribe(lambda event: print(event.to_dict()))
+result = pipeline.run()  # returns COMPLETED/FAILED/CANCELLED result
+# or: result = pipeline.run_or_raise()
+```
+
+- `state_changed` events report every transition.
+- `progress` events report values from `0.0` to `1.0`.
+- `error` and `cancelled` events report terminal outcomes.
+- `PipelineResult.error` and `PipelineOrchestrator.error` contain structured
+  errors with `code`, `message`, `stage`, and `details`.
+- `cancel()` is cooperative between stages; there is no distributed or
+  background execution.
+- The core has no FastAPI or React dependency.
+
+A runnable example is in `examples/core_engine/run_pipeline.py`.
 
 ## CLI specification
 
@@ -106,5 +237,5 @@ Registration is by unique name per category; duplicates raise `ValueError`.
 ## HTTP API (planned — Phase 3)
 
 See `apps/api/README.md` for the planned endpoint list. The API will reuse
-`ExperimentConfig` as request/response models; no training logic in the API
-layer.
+configuration models for request/response validation; no training logic in
+the API layer.

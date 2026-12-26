@@ -1,0 +1,45 @@
+{
+  "additionalProperties": false,
+  "description": "Project metadata and optional root for relative dataset paths.",
+  "properties": {
+    "name": {
+      "description": "Project name",
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "description": {
+      "default": "",
+      "description": "Human-readable description",
+      "title": "Description",
+      "type": "string"
+    },
+    "root": {
+      "anyOf": [
+        {
+          "format": "path",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Base directory for relative local data paths",
+      "title": "Root"
+    },
+    "tags": {
+      "description": "Free-form project tags",
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "title": "ProjectConfig",
+  "type": "object"
+}

@@ -1,0 +1,52 @@
+{
+  "additionalProperties": false,
+  "description": "Hardware request and adapter selection.",
+  "properties": {
+    "device": {
+      "default": "auto",
+      "description": "Requested device",
+      "enum": [
+        "auto",
+        "cpu",
+        "cuda",
+        "mps"
+      ],
+      "title": "Device",
+      "type": "string"
+    },
+    "adapter": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional hardware adapter name",
+      "title": "Adapter"
+    },
+    "num_workers": {
+      "default": 0,
+      "description": "Local data/worker count",
+      "minimum": 0,
+      "title": "Num Workers",
+      "type": "integer"
+    },
+    "mixed_precision": {
+      "default": false,
+      "description": "Request mixed precision",
+      "title": "Mixed Precision",
+      "type": "boolean"
+    },
+    "options": {
+      "additionalProperties": true,
+      "description": "Adapter-specific hardware options",
+      "title": "Options",
+      "type": "object"
+    }
+  },
+  "title": "HardwareConfig",
+  "type": "object"
+}

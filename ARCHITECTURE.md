@@ -5,12 +5,12 @@
 1. **Core-first** — the engine in `packages/trainkit` is complete and
    frontend-independent; apps are thin shells over it.
 2. **Local-first** — everything runs on the developer's machine: SQLite +
-   local filesystem. No Redis, Celery, Kubernetes, or distributed infra in
-   the MVP.
-3. **Shared interfaces** — CLI and web (and later API) consume the exact same
-   core interfaces.
-4. **Separation of concerns** — data processing, training, evaluation, and
-   storage are separate modules.
+   local filesystem and synchronous pipeline execution. No Redis, Celery,
+   Kubernetes, or distributed infrastructure in the MVP.
+3. **Shared interfaces** — CLI, pipeline, and later web/API consumers use the
+   same core contracts.
+4. **Separation of concerns** — configuration, data processing, model
+   adapters, training, evaluation, hardware, and storage are separate modules.
 5. **Adapters** — models and hardware backends plug in through interfaces and
    a registry, not through hard-coded imports.
 6. **Reproducibility** — every experiment stores its full validated config;
@@ -29,11 +29,13 @@
                      │ uses
 ┌────────────────────▼─────────────────────────────┐
 │ packages/trainkit                                │
-│  experiments  — lifecycle orchestration          │
-│  core         — interfaces, config, registry     │
+│  experiments  — experiment/run metadata lifecycle│
+│  core.config  — six Pydantic sections + YAML I/O │
+│  core         — interfaces, IDs, errors, events  │
+│  core.pipeline— explicit local state machine     │
 │  storage      — SQLite metadata + artifact store │
 │  data/models/training/evaluation/hardware         │
-│               — adapters (planned)               │
+│               — adapter implementations (planned)│
 └────────────────────┬─────────────────────────────┘
                      │ depends on
 ┌────────────────────▼─────────────────────────────┐
@@ -47,17 +49,20 @@
 
 | Module | Responsibility | Status |
 | ------ | -------------- | ------ |
-| `core.interfaces` | ABCs: `Dataset`, `Trainer`, `Evaluator`, `StorageBackend`, `ArtifactStore` | Implemented |
-| `core.config` | Pydantic v2 models: `DatasetConfig`, `TrainingConfig`, `ExperimentConfig` with validation | Implemented |
+| `core.config` | `ProjectConfig`, `DatasetConfig`, `ModelConfig`, `TrainingConfig`, `HardwareConfig`, `EvaluationConfig`, `CoreConfig`, YAML loading/validation | Implemented |
+| `core.interfaces` | Dataset/model/training/evaluation/hardware contracts and result dataclasses; legacy aliases | Implemented |
+| `core.identifiers` | Unified UUID-based `ExperimentId` | Implemented |
+| `core.errors` | Structured configuration, transition, adapter, and pipeline errors | Implemented |
+| `core.pipeline` | Explicit state machine, event reporting, local orchestrator | Implemented |
 | `core.registry` | Named plugin registry (`trainers`, `datasets`, `evaluators`) | Implemented |
 | `storage.sqlite` | Experiment/run/metric metadata in SQLite (raw `sqlite3`) | Implemented |
 | `storage.filesystem` | Artifact storage under the workspace (checkpoints, logs) | Implemented |
 | `experiments.manager` | `ExperimentManager`: create/list/delete experiments, start/finish runs | Implemented |
-| `data` | Dataset adapters, splitting, preprocessing | Planned |
-| `models` | Trainer adapters (sklearn, PyTorch, HF/PEFT) | Planned |
-| `training` | Fit/predict orchestration, checkpointing, seeding | Planned |
-| `evaluation` | Metric evaluators | Planned |
-| `hardware` | Device selection (CPU/CUDA/MPS), tested compatibility matrix | Planned |
+| `data` | Dataset adapter implementations, splitting, preprocessing | Planned |
+| `models` | Model adapter implementations (sklearn, PyTorch, HF/PEFT) | Planned |
+| `training` | Training backend implementations, checkpointing, seeding | Planned |
+| `evaluation` | Evaluation backend implementations and metrics | Planned |
+| `hardware` | Hardware adapter implementations and tested compatibility matrix | Planned |
 
 ### `apps/`
 
@@ -72,15 +77,15 @@
 Enforced by convention and CI review; imports are checked in PRs.
 
 1. **Apps depend on packages, never the reverse.**
-   `trainkit` must not import `trainkit_cli`, `fastapi`, or anything under
-   `apps/`.
+   `trainkit` must not import `trainkit_cli`, `fastapi`, React, or anything
+   under `apps/`.
 2. **`core` is dependency-light.** `trainkit.core` may depend only on the
-   standard library and Pydantic. It must not import storage, experiments,
-   or ML libraries.
+   standard library, Pydantic, and PyYAML. It must not import storage,
+   experiments, ML libraries, FastAPI, or React.
 3. **`storage` is stdlib-only.** `trainkit.storage` uses `sqlite3` and
    `pathlib`; no ML or web dependencies.
-4. **`experiments` sits on core + storage.** It orchestrates but contains no
-   model logic.
+4. **`experiments` sits on core + storage.** It orchestrates metadata but
+   contains no model logic.
 5. **Adapters depend on core interfaces.** `data`, `models`, `evaluation`,
    `training`, `hardware` implement `core.interfaces` and register in
    `core.registry`. Heavy ML dependencies (torch, transformers, sklearn)
@@ -90,25 +95,34 @@ Enforced by convention and CI review; imports are checked in PRs.
    `apps → experiments → {core, storage} ← adapters → core`.
 7. **CLI contains no business logic.** All commands delegate to
    `ExperimentManager`.
+8. **Pipeline execution is local and synchronous.** The orchestrator does not
+   require a worker queue, network service, or distributed runtime.
 
 ## Configuration and data flow
 
 ```
-ExperimentConfig (Pydantic, validated)
+YAML / mapping / CoreConfig (Pydantic validated)
         │
         ▼
-ExperimentManager.create()  ──► SQLite: experiments row (config JSON)
+PipelineOrchestrator
+  VALIDATING → PREPARING → RUNNING → EVALUATING → COMPLETED
+        │
+        ├── hardware adapter → HardwareContext
+        ├── dataset adapter  → DatasetSplit
+        ├── training backend → TrainingResult
+        └── evaluation backend → EvaluationResult / metrics
         │
         ▼
-ExperimentManager.start_run() ──► SQLite: runs row (status=running)
-        │
-        ▼  (Phase 2+) adapter pipeline: data → models → training → evaluation
-        │
-        ▼
-ExperimentManager.finish_run(metrics) ──► SQLite: runs row (metrics JSON)
-        │                                   experiments row (status=completed)
-        ▼
-artifacts/  — model checkpoints, logs, reports (filesystem)
+PipelineEvent stream + PipelineResult + structured errors
+```
+
+The existing experiment-registration flow remains available:
+
+```
+ExperimentConfig → ExperimentManager.create() → SQLite experiments row
+ExperimentManager.start_run() → SQLite runs row
+ExperimentManager.finish_run(metrics) → run metrics + experiment status
+artifacts/ → model checkpoints, logs, reports (filesystem)
 ```
 
 ## Storage schema

@@ -1,0 +1,83 @@
+{
+  "additionalProperties": false,
+  "description": "Dataset source and adapter selection.",
+  "properties": {
+    "name": {
+      "description": "Dataset identifier",
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "source_type": {
+      "description": "Where the data comes from",
+      "enum": [
+        "csv",
+        "json",
+        "hf",
+        "memory"
+      ],
+      "title": "Source Type",
+      "type": "string"
+    },
+    "source": {
+      "description": "Path, HF repo ID, or inline reference",
+      "title": "Source",
+      "type": "string"
+    },
+    "target_column": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Target column for supervised learning",
+      "title": "Target Column"
+    },
+    "feature_columns": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Explicit feature columns (None = all except target)",
+      "title": "Feature Columns"
+    },
+    "adapter": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional dataset adapter name",
+      "title": "Adapter"
+    },
+    "options": {
+      "additionalProperties": true,
+      "description": "Adapter-specific options",
+      "title": "Options",
+      "type": "object"
+    }
+  },
+  "required": [
+    "name",
+    "source_type",
+    "source"
+  ],
+  "title": "DatasetConfig",
+  "type": "object"
+}

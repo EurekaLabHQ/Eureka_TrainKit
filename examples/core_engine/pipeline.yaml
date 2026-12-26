@@ -1,0 +1,32 @@
+project:
+  name: core-engine-example
+  description: In-memory pipeline demonstrating the core engine
+
+dataset:
+  name: demo-data
+  source_type: memory
+  source: inline-demo
+  target_column: target
+  adapter: memory
+
+model:
+  name: demo-model
+  adapter: demo
+  framework: python
+  hyperparameters: {}
+
+training:
+  trainer: demo-backend
+  test_size: 0.25
+  random_state: 42
+  epochs: 1
+  batch_size: 2
+
+hardware:
+  device: cpu
+  adapter: local
+
+evaluation:
+  evaluator: demo-evaluator
+  metrics:
+    - accuracy

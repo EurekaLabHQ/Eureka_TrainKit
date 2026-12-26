@@ -1,0 +1,49 @@
+{
+  "additionalProperties": false,
+  "description": "Model adapter selection and model-specific hyperparameters.",
+  "properties": {
+    "name": {
+      "description": "Model identifier",
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "adapter": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional model adapter name",
+      "title": "Adapter"
+    },
+    "framework": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional framework name",
+      "title": "Framework"
+    },
+    "hyperparameters": {
+      "additionalProperties": true,
+      "description": "Model-specific hyperparameters",
+      "title": "Hyperparameters",
+      "type": "object"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "title": "ModelConfig",
+  "type": "object"
+}

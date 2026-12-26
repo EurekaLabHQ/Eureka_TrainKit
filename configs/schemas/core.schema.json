@@ -1,0 +1,430 @@
+{
+  "$defs": {
+    "DatasetConfig": {
+      "additionalProperties": false,
+      "description": "Dataset source and adapter selection.",
+      "properties": {
+        "name": {
+          "description": "Dataset identifier",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "source_type": {
+          "description": "Where the data comes from",
+          "enum": [
+            "csv",
+            "json",
+            "hf",
+            "memory"
+          ],
+          "title": "Source Type",
+          "type": "string"
+        },
+        "source": {
+          "description": "Path, HF repo ID, or inline reference",
+          "title": "Source",
+          "type": "string"
+        },
+        "target_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Target column for supervised learning",
+          "title": "Target Column"
+        },
+        "feature_columns": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Explicit feature columns (None = all except target)",
+          "title": "Feature Columns"
+        },
+        "adapter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional dataset adapter name",
+          "title": "Adapter"
+        },
+        "options": {
+          "additionalProperties": true,
+          "description": "Adapter-specific options",
+          "title": "Options",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "source_type",
+        "source"
+      ],
+      "title": "DatasetConfig",
+      "type": "object"
+    },
+    "EvaluationConfig": {
+      "additionalProperties": false,
+      "description": "Evaluation backend and metric selection.",
+      "properties": {
+        "evaluator": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional evaluation adapter name",
+          "title": "Evaluator"
+        },
+        "metrics": {
+          "description": "Metrics requested from the evaluation backend",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Metrics",
+          "type": "array"
+        }
+      },
+      "title": "EvaluationConfig",
+      "type": "object"
+    },
+    "HardwareConfig": {
+      "additionalProperties": false,
+      "description": "Hardware request and adapter selection.",
+      "properties": {
+        "device": {
+          "default": "auto",
+          "description": "Requested device",
+          "enum": [
+            "auto",
+            "cpu",
+            "cuda",
+            "mps"
+          ],
+          "title": "Device",
+          "type": "string"
+        },
+        "adapter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional hardware adapter name",
+          "title": "Adapter"
+        },
+        "num_workers": {
+          "default": 0,
+          "description": "Local data/worker count",
+          "minimum": 0,
+          "title": "Num Workers",
+          "type": "integer"
+        },
+        "mixed_precision": {
+          "default": false,
+          "description": "Request mixed precision",
+          "title": "Mixed Precision",
+          "type": "boolean"
+        },
+        "options": {
+          "additionalProperties": true,
+          "description": "Adapter-specific hardware options",
+          "title": "Options",
+          "type": "object"
+        }
+      },
+      "title": "HardwareConfig",
+      "type": "object"
+    },
+    "ModelConfig": {
+      "additionalProperties": false,
+      "description": "Model adapter selection and model-specific hyperparameters.",
+      "properties": {
+        "name": {
+          "description": "Model identifier",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "adapter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional model adapter name",
+          "title": "Adapter"
+        },
+        "framework": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional framework name",
+          "title": "Framework"
+        },
+        "hyperparameters": {
+          "additionalProperties": true,
+          "description": "Model-specific hyperparameters",
+          "title": "Hyperparameters",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ModelConfig",
+      "type": "object"
+    },
+    "ProjectConfig": {
+      "additionalProperties": false,
+      "description": "Project metadata and optional root for relative dataset paths.",
+      "properties": {
+        "name": {
+          "description": "Project name",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "description": "Human-readable description",
+          "title": "Description",
+          "type": "string"
+        },
+        "root": {
+          "anyOf": [
+            {
+              "format": "path",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Base directory for relative local data paths",
+          "title": "Root"
+        },
+        "tags": {
+          "description": "Free-form project tags",
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ProjectConfig",
+      "type": "object"
+    },
+    "TrainingConfig": {
+      "additionalProperties": false,
+      "description": "Training settings, including legacy trainer/evaluator references.",
+      "properties": {
+        "trainer": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Legacy training backend adapter name",
+          "title": "Trainer"
+        },
+        "evaluator": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Legacy evaluation backend adapter name",
+          "title": "Evaluator"
+        },
+        "hyperparameters": {
+          "additionalProperties": true,
+          "description": "Training-specific hyperparameters",
+          "title": "Hyperparameters",
+          "type": "object"
+        },
+        "test_size": {
+          "default": 0.2,
+          "description": "Fraction for test split",
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
+          "title": "Test Size",
+          "type": "number"
+        },
+        "random_state": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 42,
+          "description": "Random seed for reproducibility",
+          "title": "Random State"
+        },
+        "device": {
+          "default": "auto",
+          "description": "Legacy device preference; hardware section is preferred",
+          "enum": [
+            "auto",
+            "cpu",
+            "cuda",
+            "mps"
+          ],
+          "title": "Device",
+          "type": "string"
+        },
+        "epochs": {
+          "default": 1,
+          "description": "Number of training epochs",
+          "minimum": 1,
+          "title": "Epochs",
+          "type": "integer"
+        },
+        "batch_size": {
+          "default": 32,
+          "description": "Training batch size",
+          "minimum": 1,
+          "title": "Batch Size",
+          "type": "integer"
+        },
+        "learning_rate": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Learning rate",
+          "title": "Learning Rate"
+        },
+        "shuffle": {
+          "default": true,
+          "description": "Shuffle training data",
+          "title": "Shuffle",
+          "type": "boolean"
+        }
+      },
+      "title": "TrainingConfig",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Canonical pipeline configuration with all six required sections.",
+  "properties": {
+    "name": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Experiment name (derived from project when omitted)",
+      "title": "Name"
+    },
+    "description": {
+      "default": "",
+      "description": "Human-readable description",
+      "title": "Description",
+      "type": "string"
+    },
+    "project": {
+      "$ref": "#/$defs/ProjectConfig"
+    },
+    "dataset": {
+      "$ref": "#/$defs/DatasetConfig"
+    },
+    "model": {
+      "$ref": "#/$defs/ModelConfig"
+    },
+    "training": {
+      "$ref": "#/$defs/TrainingConfig"
+    },
+    "hardware": {
+      "$ref": "#/$defs/HardwareConfig"
+    },
+    "evaluation": {
+      "$ref": "#/$defs/EvaluationConfig"
+    },
+    "tags": {
+      "description": "Free-form tags",
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    }
+  },
+  "required": [
+    "project",
+    "dataset",
+    "model"
+  ],
+  "title": "CoreConfig",
+  "type": "object"
+}

@@ -17,7 +17,7 @@ packages/      Shared libraries (trainkit core engine)
 configs/       Example configs and JSON schemas
 examples/      Runnable examples and sample data
 tests/         unit / integration / e2e
- docs/          Additional documentation
+docs/          Additional documentation
 scripts/       Developer utility scripts
 ```
 
@@ -66,6 +66,12 @@ npm run build      # production build
 ```
 
 Or bootstrap everything with `scripts/bootstrap.sh`.
+
+Core engine example (YAML configuration + local pipeline events):
+
+```bash
+python examples/core_engine/run_pipeline.py
+```
 
 ## Documentation
 

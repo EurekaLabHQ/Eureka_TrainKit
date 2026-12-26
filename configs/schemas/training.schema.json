@@ -1,0 +1,109 @@
+{
+  "additionalProperties": false,
+  "description": "Training settings, including legacy trainer/evaluator references.",
+  "properties": {
+    "trainer": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Legacy training backend adapter name",
+      "title": "Trainer"
+    },
+    "evaluator": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Legacy evaluation backend adapter name",
+      "title": "Evaluator"
+    },
+    "hyperparameters": {
+      "additionalProperties": true,
+      "description": "Training-specific hyperparameters",
+      "title": "Hyperparameters",
+      "type": "object"
+    },
+    "test_size": {
+      "default": 0.2,
+      "description": "Fraction for test split",
+      "exclusiveMaximum": 1.0,
+      "exclusiveMinimum": 0.0,
+      "title": "Test Size",
+      "type": "number"
+    },
+    "random_state": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": 42,
+      "description": "Random seed for reproducibility",
+      "title": "Random State"
+    },
+    "device": {
+      "default": "auto",
+      "description": "Legacy device preference; hardware section is preferred",
+      "enum": [
+        "auto",
+        "cpu",
+        "cuda",
+        "mps"
+      ],
+      "title": "Device",
+      "type": "string"
+    },
+    "epochs": {
+      "default": 1,
+      "description": "Number of training epochs",
+      "minimum": 1,
+      "title": "Epochs",
+      "type": "integer"
+    },
+    "batch_size": {
+      "default": 32,
+      "description": "Training batch size",
+      "minimum": 1,
+      "title": "Batch Size",
+      "type": "integer"
+    },
+    "learning_rate": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0.0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Learning rate",
+      "title": "Learning Rate"
+    },
+    "shuffle": {
+      "default": true,
+      "description": "Shuffle training data",
+      "title": "Shuffle",
+      "type": "boolean"
+    }
+  },
+  "title": "TrainingConfig",
+  "type": "object"
+}

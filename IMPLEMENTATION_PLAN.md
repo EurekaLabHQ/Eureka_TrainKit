@@ -3,7 +3,7 @@
 Phased roadmap. Each phase produces reviewed, tested, installable increments —
 no phase is presented as complete until its tests pass.
 
-## Phase 0 — Monorepo foundation (current)
+## Phase 0 — Monorepo foundation (complete)
 
 - Monorepo layout: `apps/`, `packages/`, `configs/`, `examples/`, `tests/`,
   `docs/`, `scripts/`
@@ -22,16 +22,30 @@ no phase is presented as complete until its tests pass.
 - SQLite metadata store + filesystem artifact store
 - ExperimentManager lifecycle
 - CLI: `init`, `health`, `experiments list/show/delete`
-- 45 unit tests
+- 45 original unit tests
 
 **Status: complete** (commit `da9429e`, preserved in history through the
 Phase 0 restructure).
 
+## Core engine increment (complete)
+
+- Six Pydantic configuration schemas and canonical `CoreConfig`
+- YAML loading/dumping and structured configuration errors
+- Unified UUID-based `ExperimentId`
+- Dataset, model, training, evaluation, and hardware adapter contracts
+- Explicit pipeline state machine with all eight lifecycle states
+- Event-based progress reporting and cooperative cancellation
+- Structured adapter/pipeline errors and result objects
+- Unit tests for configuration, identifiers, transitions, failures, and
+  cancellation; runnable in-memory YAML example
+
+**Status: complete** — 69 tests pass; no distributed execution.
+
 ## Phase 2 — Model and dataset adapters (next)
 
-- CSV dataset adapter implementing `Dataset`
-- scikit-learn RandomForest adapter implementing `Trainer`
-- Accuracy evaluator implementing `Evaluator`
+- CSV dataset adapter implementing `DatasetAdapter`
+- scikit-learn RandomForest adapter implementing `ModelAdapter`
+- Accuracy evaluator implementing `EvaluationBackend`
 - Register adapters in the plugin registry
 - `etk run CONFIG` command: validate config → train → evaluate → store metrics
 - End-to-end test with the sample CSV in `examples/classical_ml/data/`
@@ -39,7 +53,7 @@ Phase 0 restructure).
 ## Phase 3 — HTTP API
 
 - FastAPI app in `apps/api` exposing the endpoints in `apps/api/README.md`
-- Reuse `ExperimentConfig` for request validation
+- Reuse configuration models for request validation
 - API tests (FastAPI TestClient)
 
 ## Phase 4 — Web dashboard
@@ -50,7 +64,7 @@ Phase 0 restructure).
 
 ## Phase 5 — LLM fine-tuning
 
-- Hugging Face Transformers + PEFT trainer adapter (extra `[dl]`)
+- Hugging Face Transformers + PEFT model/training adapters (extra `[dl]`)
 - Example under `examples/llm_finetuning/`
 
 ## Phase 6 — Hardware backends
