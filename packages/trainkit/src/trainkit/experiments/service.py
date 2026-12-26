@@ -828,10 +828,14 @@ class TrainKitService:
             checkpoint_directory = resolve(checkpoint_directory)
         updated = config.model_copy(
             update={
-                "model": config.model.model_copy(update={"source": resolve_model_source(config.model.source)}),
+                "model": config.model.model_copy(
+                    update={"source": resolve_model_source(config.model.source)}
+                ),
                 "dataset": config.dataset.model_copy(update={"source": dataset_source}),
                 "tokenizer": config.tokenizer.model_copy(update={"name_or_path": tokenizer_path}),
-                "checkpoint": config.checkpoint.model_copy(update={"directory": checkpoint_directory}),
+                "checkpoint": config.checkpoint.model_copy(
+                    update={"directory": checkpoint_directory}
+                ),
                 "output_dir": resolve(config.output_dir),
             }
         )
@@ -844,7 +848,9 @@ class TrainKitService:
         if isinstance(source, Mapping) and not isinstance(source, dict):
             source = dict(source)
         config = load_llm_config(source)
-        base_dir = Path(source).parent.resolve() if isinstance(source, (str, Path)) else self.workspace
+        base_dir = (
+            Path(source).parent.resolve() if isinstance(source, (str, Path)) else self.workspace
+        )
         return self._resolve_llm_paths(config, base_dir), base_dir
 
     @staticmethod
@@ -878,7 +884,11 @@ class TrainKitService:
                 name="llm-dataset",
                 source_type="hf",
                 source=dataset.source or "",
-                options={"split": dataset.split, "name": dataset.name, "revision": dataset.revision},
+                options={
+                    "split": dataset.split,
+                    "name": dataset.name,
+                    "revision": dataset.revision,
+                },
             )
         else:
             suffix = Path(dataset.source or "").suffix.lower()
@@ -1038,7 +1048,11 @@ class TrainKitService:
             source = self.manager.artifacts.artifact_path(experiment_id, source)
         if not source.is_dir():
             raise FileNotFoundError(f"LLM adapter artifact does not exist: {source}")
-        destination = Path(output) if output is not None else self.workspace / "exports" / experiment_id / "adapter"
+        destination = (
+            Path(output)
+            if output is not None
+            else self.workspace / "exports" / experiment_id / "adapter"
+        )
         export_adapter_directory(
             source,
             destination,

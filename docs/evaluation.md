@@ -16,10 +16,10 @@ result = EvalLab().evaluate(
     [0, 1, 1, 1, 2, 0],
 )
 
-print(result.metrics)       # accuracy, precision, recall, f1
+print(result.metrics)  # accuracy, precision, recall, f1
 print(result.confusion_matrix)
 print(result.per_class)
-print(result.to_dict())     # flat, JSON-friendly report
+print(result.to_dict())  # flat, JSON-friendly report
 ```
 
 The result supports both attribute access (`result.metrics`) and mapping-style

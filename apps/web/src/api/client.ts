@@ -273,8 +273,7 @@ export const api = {
       await request<unknown>('/cloud/quota'),
       ['quota', 'data'],
       'cloud quota',
-      (record) =>
-        'limits' in record || 'active_jobs' in record || 'max_concurrent_jobs' in record
+      (record) => 'limits' in record || 'active_jobs' in record || 'max_concurrent_jobs' in record
     ),
 };
 

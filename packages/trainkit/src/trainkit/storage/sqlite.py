@@ -342,9 +342,7 @@ class SQLiteStorage:
             for name, value in metrics.items()
         ]
 
-    def list_metrics(
-        self, experiment_id: str, run_id: str | None = None
-    ) -> list[dict[str, Any]]:
+    def list_metrics(self, experiment_id: str, run_id: str | None = None) -> list[dict[str, Any]]:
         query = "SELECT * FROM experiment_metrics WHERE experiment_id = ?"
         params: list[Any] = [experiment_id]
         if run_id is not None:
@@ -355,9 +353,7 @@ class SQLiteStorage:
             rows = conn.execute(query, params).fetchall()
         return [self._row_to_metric(row) for row in rows]
 
-    def get_metrics(
-        self, experiment_id: str, run_id: str | None = None
-    ) -> dict[str, Any]:
+    def get_metrics(self, experiment_id: str, run_id: str | None = None) -> dict[str, Any]:
         """Return the latest value for each metric name."""
         latest: dict[str, Any] = {}
         for row in self.list_metrics(experiment_id, run_id=run_id):
@@ -398,9 +394,7 @@ class SQLiteStorage:
 
     add_log = record_log
 
-    def list_logs(
-        self, experiment_id: str, run_id: str | None = None
-    ) -> list[dict[str, Any]]:
+    def list_logs(self, experiment_id: str, run_id: str | None = None) -> list[dict[str, Any]]:
         query = "SELECT * FROM experiment_logs WHERE experiment_id = ?"
         params: list[Any] = [experiment_id]
         if run_id is not None:

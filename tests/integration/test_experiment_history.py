@@ -65,9 +65,7 @@ def test_dataset_checkpoint_artifacts_and_report(tmp_path: Path) -> None:
 
     assert source.read_bytes() == original
     assert checkpoint.read_bytes() == b"weights"
-    stored_dataset = manager.artifacts.artifact_path(
-        str(experiment_id), dataset["artifact_path"]
-    )
+    stored_dataset = manager.artifacts.artifact_path(str(experiment_id), dataset["artifact_path"])
     stored_checkpoint = manager.artifacts.artifact_path(
         str(experiment_id), saved_checkpoint["path"]
     )

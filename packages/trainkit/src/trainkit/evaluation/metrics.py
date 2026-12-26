@@ -192,11 +192,18 @@ class EvalLab:
             total_support = sum(int(per_class[label]["support"]) for label in labels)
             if total_support == 0:
                 return 0.0
-            return sum(
-                float(per_class[label][metric]) * int(per_class[label]["support"])
-                for label in labels
-            ) / total_support
-        return sum(float(per_class[label][metric]) for label in labels) / len(labels) if labels else 0.0
+            return (
+                sum(
+                    float(per_class[label][metric]) * int(per_class[label]["support"])
+                    for label in labels
+                )
+                / total_support
+            )
+        return (
+            sum(float(per_class[label][metric]) for label in labels) / len(labels)
+            if labels
+            else 0.0
+        )
 
     def _score(
         self,
@@ -229,7 +236,9 @@ class EvalLab:
         labels: Sequence[Any] | None = None,
         pos_label: Any = None,
     ) -> Any:
-        return self._score(y_true, y_pred, "precision", average=average, labels=labels, pos_label=pos_label)
+        return self._score(
+            y_true, y_pred, "precision", average=average, labels=labels, pos_label=pos_label
+        )
 
     def recall(
         self,
@@ -240,7 +249,9 @@ class EvalLab:
         labels: Sequence[Any] | None = None,
         pos_label: Any = None,
     ) -> Any:
-        return self._score(y_true, y_pred, "recall", average=average, labels=labels, pos_label=pos_label)
+        return self._score(
+            y_true, y_pred, "recall", average=average, labels=labels, pos_label=pos_label
+        )
 
     def f1(
         self,
@@ -251,7 +262,9 @@ class EvalLab:
         labels: Sequence[Any] | None = None,
         pos_label: Any = None,
     ) -> Any:
-        return self._score(y_true, y_pred, "f1", average=average, labels=labels, pos_label=pos_label)
+        return self._score(
+            y_true, y_pred, "f1", average=average, labels=labels, pos_label=pos_label
+        )
 
     f1_score = f1
 
@@ -332,9 +345,7 @@ class EvalLab:
             if name == "accuracy":
                 metrics[name] = self.accuracy(true, predicted)
             else:
-                metrics[name] = self._average_metric(
-                    per_class, name, selected, pos_label=positive
-                )
+                metrics[name] = self._average_metric(per_class, name, selected, pos_label=positive)
         return EvalLabResult(
             metrics=metrics,
             details={

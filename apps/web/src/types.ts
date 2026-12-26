@@ -192,13 +192,7 @@ export interface TrainingRunRequest {
 // ---------------------------------------------------------------------------
 
 export type CloudJobStatusName =
-  | 'queued'
-  | 'creating'
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'cancelled'
-  | string;
+  'queued' | 'creating' | 'running' | 'completed' | 'failed' | 'cancelled' | string;
 
 export interface CloudResourceConfig {
   sandbox_size: string;

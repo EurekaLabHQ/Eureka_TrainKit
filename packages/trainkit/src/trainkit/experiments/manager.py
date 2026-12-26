@@ -318,7 +318,9 @@ class ExperimentManager:
             if isinstance(entry, Mapping):
                 message = str(entry.get("message", entry.get("event", "training log")))
                 level = str(entry.get("level", "info"))
-                data = {key: value for key, value in entry.items() if key not in {"message", "level"}}
+                data = {
+                    key: value for key, value in entry.items() if key not in {"message", "level"}
+                }
             else:
                 message, level, data = str(entry), "info", {}
             self.record_log(experiment_id, message, level=level, run_id=run_id, data=data)
@@ -445,9 +447,7 @@ class ExperimentManager:
             raise ValueError("At least two experiments are required for comparison")
         details = [self.history(experiment_id) for experiment_id in experiment_ids]
         ids = [str(item["id"]) for item in details]
-        metric_names = sorted(
-            {name for item in details for name in item.get("metrics", {})}
-        )
+        metric_names = sorted({name for item in details for name in item.get("metrics", {})})
         metric_values = {
             name: {item["id"]: item.get("metrics", {}).get(name) for item in details}
             for name in metric_names
@@ -504,7 +504,9 @@ class ExperimentManager:
             "datasets": details.get("datasets", []),
             "checkpoints": details.get("checkpoints", []),
             "reproducibility": {
-                "random_state": training.get("random_state") if isinstance(training, Mapping) else None,
+                "random_state": training.get("random_state")
+                if isinstance(training, Mapping)
+                else None,
                 "dataset_versions": [
                     {"name": item["name"], "version": item["version"]}
                     for item in details.get("datasets", [])

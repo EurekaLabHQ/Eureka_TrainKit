@@ -148,10 +148,7 @@ export default function CloudJobsPage() {
             ) : quota.data ? (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <MetricCard label="Active jobs" value={quota.data.active_jobs} />
-                <MetricCard
-                  label="Max concurrent jobs"
-                  value={quota.data.max_concurrent_jobs}
-                />
+                <MetricCard label="Max concurrent jobs" value={quota.data.max_concurrent_jobs} />
                 <MetricCard
                   label="Reserved vCPU hours"
                   value={Number(quota.data.reserved_vcpu_hours).toFixed(2)}
@@ -196,9 +193,7 @@ export default function CloudJobsPage() {
                     className={`w-full rounded-lg border p-3 text-left transition ${selectedId === item.job_id ? 'border-cyan-700 bg-cyan-950/20' : 'border-slate-800 hover:border-slate-600'}`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <p className="font-mono text-sm text-slate-200">
-                        {item.job_id.slice(0, 8)}
-                      </p>
+                      <p className="font-mono text-sm text-slate-200">{item.job_id.slice(0, 8)}</p>
                       <StatusBadge status={item.status} />
                     </div>
                     <p className="mt-2 text-xs text-slate-500">
@@ -279,9 +274,7 @@ export default function CloudJobsPage() {
               <div className="space-y-6">
                 <div>
                   <div className="flex flex-wrap items-center gap-3">
-                    <h2 className="font-mono text-lg font-semibold text-slate-100">
-                      {job.job_id}
-                    </h2>
+                    <h2 className="font-mono text-lg font-semibold text-slate-100">{job.job_id}</h2>
                     <StatusBadge status={job.status} />
                   </div>
                   <p className="mt-2 text-xs text-slate-500">
@@ -302,9 +295,7 @@ export default function CloudJobsPage() {
                   <MetricCard label="Sandbox status" value={job.sandbox_status ?? '-'} />
                   <MetricCard
                     label="Estimated cost (USD)"
-                    value={
-                      job.estimated_cost_usd === null ? '-' : `$${job.estimated_cost_usd}`
-                    }
+                    value={job.estimated_cost_usd === null ? '-' : `$${job.estimated_cost_usd}`}
                   />
                   <MetricCard
                     label="Estimated vCPU hours"

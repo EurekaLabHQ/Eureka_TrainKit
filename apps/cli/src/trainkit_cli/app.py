@@ -434,7 +434,9 @@ def list_llm_models(json_output: bool = typer.Option(False, "--json")) -> None:
             print_json(models)
             return
         for model in models:
-            typer.echo(f"  {model['name']}  [{model['framework']}, extra={model['extra']}]  {model['task']}")
+            typer.echo(
+                f"  {model['name']}  [{model['framework']}, extra={model['extra']}]  {model['task']}"
+            )
 
 
 @llm_app.command("validate")
@@ -482,7 +484,9 @@ def finetune_llm(
 @llm_app.command("export")
 def export_llm_adapter(
     experiment_id: str = typer.Argument(...),
-    output: Path | None = typer.Option(None, "--output", "-o", help="Destination adapter directory"),
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Destination adapter directory"
+    ),
     json_output: bool = typer.Option(False, "--json"),
 ) -> None:
     """Export a persisted PEFT adapter and tokenizer without merging base weights."""

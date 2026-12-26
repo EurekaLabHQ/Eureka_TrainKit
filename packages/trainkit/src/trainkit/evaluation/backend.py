@@ -59,8 +59,7 @@ def _unpack_test(data: Any) -> tuple[Any, Any]:
         # A two-item list/tuple of feature and target collections is a common
         # in-memory representation. Require both items to be non-scalar.
         if len(rows) == 2 and all(
-            isinstance(item, Sequence) and not isinstance(item, (str, bytes))
-            for item in rows
+            isinstance(item, Sequence) and not isinstance(item, (str, bytes)) for item in rows
         ):
             return rows[0], rows[1]
     raise ValueError(
