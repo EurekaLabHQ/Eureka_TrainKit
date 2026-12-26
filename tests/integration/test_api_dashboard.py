@@ -128,9 +128,35 @@ def test_live_training_evaluation_report_and_registry(client: TestClient, tmp_pa
     artifacts = client.get(f"/api/experiments/{experiment_id}/artifacts").json()
     assert artifacts["files"]
 
-    evaluated = client.post("/api/evaluation/runs", json={"experiment_id": experiment_id})
+    evaluated = client.post(
+        "/api/evaluation/runs",
+        json={"experiment_id": experiment_id, "metrics": ["accuracy", "precision", "recall", "f1"]},
+    )
     assert evaluated.status_code == 200, evaluated.text
-    assert "accuracy" in evaluated.json()["metrics"]
+    evaluation_payload = evaluated.json()
+    assert "accuracy" in evaluation_payload["metrics"]
+
+    # This flat report is consumed directly by EvaluationCenterPage. Preserve
+    # all EvalLab fields without duplicating matrix-sized details in a second shape.
+    evaluation = evaluation_payload["evaluation"]
+    assert "details" not in evaluation
+    assert {"accuracy", "precision", "recall", "f1"} <= set(evaluation)
+    assert all(
+        evaluation[name] == evaluation_payload["metrics"][name]
+        for name in evaluation_payload["metrics"]
+    )
+    assert evaluation["average"]
+    labels = evaluation["labels"]
+    confusion_matrix = evaluation["confusion_matrix"]
+    assert labels
+    assert len(confusion_matrix) == len(labels)
+    assert all(len(row) == len(labels) for row in confusion_matrix)
+    assert set(evaluation["per_class"]) == {str(label) for label in labels}
+    assert set(evaluation["support"]) == {str(label) for label in labels}
+    assert all(
+        {"precision", "recall", "f1"} <= set(values) for values in evaluation["per_class"].values()
+    )
+
     assert client.get(f"/api/evaluation/{experiment_id}").json()["metrics"]
 
     registry = client.get("/api/models/registry").json()
