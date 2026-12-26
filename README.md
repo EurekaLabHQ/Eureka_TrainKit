@@ -26,10 +26,11 @@ scripts/       Developer utility scripts
 | `packages/trainkit` | Core engine: interfaces, config, registry, storage, experiments | Implemented |
 | `packages/trainkit/data` | DataHub, DataCleaner, and DatasetBuilder: local data, splitting, versions | Implemented |
 | `packages/trainkit/hardware` | Runtime CPU/CUDA/ROCm/XPU detection and CPU fallback | Implemented (mocked accelerator tests) |
+| `packages/trainkit/training` | Scikit-learn and PyTorch training, events, callbacks, logs, checkpoints | Implemented (CPU integration tests) |
 | `apps/cli` | Typer CLI (`etk`, incl. `etk data`) | Implemented |
 | `apps/api` | FastAPI backend | Planned (Phase 3) |
 | `apps/web` | React + TypeScript + Tailwind dashboard shell | Scaffold only |
-| `packages/trainkit/{models,training,evaluation}` | Adapters and engines | Planned (Phase 2+) |
+| `packages/trainkit/{models,evaluation}` | Model adapters and evaluation backends | Models implemented for the training increment; evaluation planned |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for module responsibilities and
 dependency boundaries, and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)
@@ -90,6 +91,12 @@ python examples/data_builder/run_builder.py
 python examples/hardware/run_hardware.py
 ```
 
+Training engine example (requires the `classic` extra; PyTorch path uses `dl`):
+
+```bash
+python examples/training/run_training.py
+```
+
 ## Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — layers, module responsibilities, dependency rules
@@ -98,6 +105,7 @@ python examples/hardware/run_hardware.py
 - [CONTRIBUTING.md](CONTRIBUTING.md) — development workflow and standards
 - [docs/data.md](docs/data.md) — DataHub, DataCleaner, and DatasetBuilder guide
 - [docs/hardware.md](docs/hardware.md) — runtime hardware detection and fallback
+- [docs/training.md](docs/training.md) — training paths, events, callbacks, and checkpoints
 
 ## License
 

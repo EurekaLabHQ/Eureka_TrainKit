@@ -126,7 +126,7 @@ All pipeline adapters are defined in `trainkit.core.interfaces`:
 | `HardwareAdapter` | `name`, `resolve(config)` | `HardwareContext` |
 
 `PipelineAdapters` groups the five contracts. `DatasetSplit`,
-`TrainingResult`, `EvaluationResult`, and `HardwareContext` are dataclasses.
+`TrainingResult`, `TrainingEvent`, `EvaluationResult`, and `HardwareContext` are dataclasses.
 The original `Dataset`, `Trainer`, and `Evaluator` names remain aliases for
 backwards compatibility; new pipeline implementations should use the explicit
 adapter names above. Adapters must not modify original datasets, and hardware
@@ -167,6 +167,53 @@ accelerator falls back to CPU unless `required=True`, which raises
 `RuntimeHardwareAdapter` implements the core `HardwareAdapter` contract and
 returns `HardwareContext`. `HardwareConfig.device` accepts `rocm` and `xpu`, and
 `HardwareConfig.required` controls fallback. See [docs/hardware.md](docs/hardware.md).
+
+## Training engine contract
+
+`trainkit.training.TrainingEngine` provides a synchronous local API for
+`logistic_regression`, `random_forest` (scikit-learn), and `mlp`/`cnn`
+(PyTorch). The optional `classic` and `dl` extras supply NumPy/scikit-learn and
+PyTorch respectively; importing the base package does not require them.
+
+```python
+result = TrainingEngine(
+    model_type="mlp",
+    framework="pytorch",
+    epochs=5,
+    batch_size=32,
+    optimizer="adam",
+    loss="cross_entropy",
+    scheduler="step",
+    early_stopping={"patience": 2},
+    checkpoint_dir="artifacts/run",
+    device="cpu",
+).train(X_train, y_train, validation_data=(X_valid, y_valid))
+```
+
+`TrainingEngineConfig` validates epochs, batch size, learning rate, optimizer,
+loss, scheduler, early stopping, checkpoint, device, seed, and model parameters.
+The existing core `TrainingConfig` and `CoreConfig` are accepted as inputs.
+The scikit-learn path uses native estimator `fit` and reports one full-batch
+fit as epoch/step 1; the PyTorch path executes actual epoch and mini-batch
+loops. Optimizer choices are SGD, Adam, AdamW, and RMSprop. Loss choices are
+cross-entropy, MSE, MAE, and binary cross-entropy. Schedulers are step,
+exponential, cosine annealing, and reduce-on-plateau.
+
+Both paths return the core `TrainingResult`, extended with `history`, `events`,
+`logs`, `checkpoints`, `epochs`, and `steps` while retaining `model` and
+`metadata`. `TrainingEvent` contains `event_type`, optional `epoch`/`step`,
+metrics, details, and a timestamp. Callback hooks and listener subscriptions
+are synchronous and local.
+
+Checkpoints contain model weights, optimizer and scheduler state when
+applicable, epoch, global step, available Python/NumPy/torch random states,
+metrics, configuration, and inferred PyTorch architecture metadata. PyTorch
+uses `.pt`; scikit-learn uses a documented fitted-estimator `.pkl` snapshot.
+Writes are atomic. JSONL event logs default to `training_log.jsonl` beneath the
+checkpoint directory. Checkpoint loading is restricted to trusted local files.
+
+See [docs/training.md](docs/training.md) for input forms, callback hooks,
+scheduler options, restoration helpers, and limitations.
 
 ## Pipeline lifecycle
 

@@ -8,6 +8,7 @@ and ``HardwareAdapter`` contracts below.
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -30,12 +31,67 @@ class DatasetSplit:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+@dataclass(frozen=True)
+class TrainingEvent:
+    """Structured progress notification emitted during training."""
+
+    event_type: str
+    epoch: int | None = None
+    step: int | None = None
+    metrics: dict[str, float] = field(default_factory=dict)
+    details: dict[str, Any] = field(default_factory=dict)
+    timestamp: datetime = field(default_factory=_utcnow)
+
+    @property
+    def type(self) -> str:
+        """Alias for consumers that use ``event.type``."""
+        return self.event_type
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "event_type": self.event_type,
+            "epoch": self.epoch,
+            "step": self.step,
+            "metrics": dict(self.metrics),
+            "details": dict(self.details),
+            "timestamp": self.timestamp.isoformat(),
+        }
+
+
 @dataclass(frozen=True)
 class TrainingResult:
-    """Result returned by a training backend."""
+    """Unified result returned by traditional and deep-learning backends.
+
+    ``model`` remains the fitted estimator or torch module. The additional
+    fields are optional so existing pipeline adapters can construct a result
+    with only ``model`` and ``metadata``.
+    """
 
     model: Any
     metadata: dict[str, Any] = field(default_factory=dict)
+    history: list[dict[str, Any]] = field(default_factory=list)
+    events: list[TrainingEvent] = field(default_factory=list)
+    checkpoints: list[str] = field(default_factory=list)
+    logs: list[dict[str, Any]] = field(default_factory=list)
+    epochs: int = 0
+    steps: int = 0
+
+    @property
+    def final_metrics(self) -> dict[str, Any]:
+        return dict(self.history[-1]) if self.history else {}
+
+    @property
+    def metric_history(self) -> list[dict[str, Any]]:
+        """Alias for ``history`` used by dashboard consumers."""
+        return self.history
+
+    @property
+    def early_stopped(self) -> bool:
+        return bool(self.metadata.get("early_stopped", False))
 
 
 @dataclass(frozen=True)

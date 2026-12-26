@@ -10,3 +10,4 @@ repository root:
 - [CONTRIBUTING](../CONTRIBUTING.md) — development workflow
 - [data.md](data.md) — DataHub, DataCleaner, and DatasetBuilder: formats, splitting, versions, leakage checks
 - [hardware.md](hardware.md) — runtime device detection, capabilities, and CPU fallback
+- [training.md](training.md) — classical/PyTorch training, events, callbacks, logs, and checkpoints

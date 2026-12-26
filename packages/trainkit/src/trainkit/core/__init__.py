@@ -42,6 +42,7 @@ from .interfaces import (
     StorageBackend,
     Trainer,
     TrainingBackend,
+    TrainingEvent,
     TrainingResult,
 )
 from .pipeline import (
@@ -94,6 +95,7 @@ __all__ = [
     "Trainer",
     "TrainingBackend",
     "TrainingConfig",
+    "TrainingEvent",
     "TrainingResult",
     "TRANSITIONS",
     "dump_yaml_config",

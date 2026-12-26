@@ -76,10 +76,23 @@ write nothing; no visual annotation platform.
 **Status: complete** — 215 tests pass. Accelerator behavior is covered by
 mocks; physical accelerator compatibility remains subject to hardware tests.
 
-## Phase 2 — Model and dataset adapters (next)
+## Training engine increment (complete)
+
+- Scikit-learn logistic regression and random-forest model adapters
+- PyTorch MLP and CNN initialization with seeded CPU-compatible training loops
+- Optimizer, loss, and learning-rate scheduler configuration
+- Epoch/batch tracking, structured events, callbacks, and early stopping
+- Atomic model/optimizer/scheduler checkpoints, random state, config metadata,
+  JSONL logs, and a unified `TrainingResult`
+- Synthetic integration tests and [docs/training.md](docs/training.md)
+
+**Status: complete** — 13 focused tests pass with real CPU ML runtimes; the
+minimal suite reports 222 passed and 1 skipped. Physical accelerator validation
+remains a separate Phase 6 activity.
+
+## Phase 2 — Model and dataset adapters (remaining)
 
 - CSV dataset adapter implementing `DatasetAdapter`
-- scikit-learn RandomForest adapter implementing `ModelAdapter`
 - Accuracy evaluator implementing `EvaluationBackend`
 - Register adapters in the plugin registry
 - `etk run CONFIG` command: validate config → train → evaluate → store metrics

@@ -37,7 +37,7 @@
 │  data         — DataHub + DataCleaner + DatasetBuilder│
 │  hardware     — runtime detection + CPU fallback       │
 │  models/training/evaluation                           │
-│               — adapter implementations (planned)│
+│               — model adapters + training engine; evaluation planned│
 └────────────────────┬─────────────────────────────┘
                      │ depends on
 ┌────────────────────▼─────────────────────────────┐
@@ -62,8 +62,8 @@
 | `experiments.manager` | `ExperimentManager`: create/list/delete experiments, start/finish runs | Implemented |
 | `data` | DataHub (immutable import, inspection, validation, safe archives), DataCleaner (configurable cleaning, quality reports, processed versions), and DatasetBuilder (seeded train/validation/test splits, stratification, integrity, leakage checks, version tracking) | Implemented |
 | `data` (training adapter) | Dataset adapter loading and preprocessing for pipeline integrations | Planned |
-| `models` | Model adapter implementations (sklearn, PyTorch, HF/PEFT) | Planned |
-| `training` | Training backend implementations, checkpointing, seeding | Planned |
+| `models` | Logistic regression, random forest, PyTorch MLP/CNN factories and adapters; HF/PEFT planned | Implemented for the training increment |
+| `training` | Unified engine, native sklearn fit, PyTorch loops, events, callbacks, early stopping, logs, checkpoints, seeding | Implemented (CPU integration tests) |
 | `evaluation` | Evaluation backend implementations and metrics | Planned |
 | `hardware` | Runtime CPU/CUDA/ROCm/XPU/MPS detection, capability reports, core hardware adapter, and CPU fallback | Implemented; physical accelerator compatibility matrix pending |
 
