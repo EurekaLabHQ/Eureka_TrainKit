@@ -9,10 +9,18 @@
         "auto",
         "cpu",
         "cuda",
+        "rocm",
+        "xpu",
         "mps"
       ],
       "title": "Device",
       "type": "string"
+    },
+    "required": {
+      "default": false,
+      "description": "Fail instead of falling back to CPU when the requested accelerator is unavailable",
+      "title": "Required",
+      "type": "boolean"
     },
     "adapter": {
       "anyOf": [

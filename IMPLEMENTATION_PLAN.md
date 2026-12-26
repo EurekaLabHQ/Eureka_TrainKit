@@ -57,6 +57,25 @@ Phase 0 restructure).
 **Status: complete** — originals are never modified; validation-only runs
 write nothing; no visual annotation platform.
 
+## DatasetBuilder and hardware detection increment (complete)
+
+- Exact train/validation/test allocation with configurable ratios and local
+  random seeds
+- Stratified classification splits, group-safe splitting, duplicate-feature
+  leakage prevention, integrity reports, and cross-partition leakage checks
+- In-memory and optional persisted dataset versions with source, content, and
+  split checksums under `builder_versions/`
+- Runtime CPU, NVIDIA CUDA, AMD ROCm, Intel XPU, and optional MPS detection
+  with PyTorch API/tensor probes and capability reporting
+- Core `HardwareAdapter` integration, explicit required-device errors, and
+  graceful CPU fallback; `HardwareConfig` supports `rocm`, `xpu`, and
+  `required`
+- Unit and mocked hardware tests plus runnable examples and
+  [docs/hardware.md](docs/hardware.md)
+
+**Status: complete** — 215 tests pass. Accelerator behavior is covered by
+mocks; physical accelerator compatibility remains subject to hardware tests.
+
 ## Phase 2 — Model and dataset adapters (next)
 
 - CSV dataset adapter implementing `DatasetAdapter`
@@ -83,11 +102,12 @@ write nothing; no visual annotation platform.
 - Hugging Face Transformers + PEFT model/training adapters (extra `[dl]`)
 - Example under `examples/llm_finetuning/`
 
-## Phase 6 — Hardware backends
+## Phase 6 — Hardware backend validation
 
-- `hardware` package: CPU/CUDA/MPS device selection
-- Tested compatibility matrix — compatibility is only documented for
-  hardware actually tested
+- Runtime detection and the core hardware adapter are implemented
+- Validate physical CUDA/ROCm/XPU/MPS compatibility on target machines and
+  maintain a tested compatibility matrix — compatibility is only documented
+  for hardware actually tested
 
 ## Rules across all phases
 

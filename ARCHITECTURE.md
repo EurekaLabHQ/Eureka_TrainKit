@@ -34,8 +34,9 @@
 │  core         — interfaces, IDs, errors, events  │
 │  core.pipeline— explicit local state machine     │
 │  storage      — SQLite metadata + artifact store │
-│  data         — DataHub + DataCleaner (local datasets)│
-│  models/training/evaluation/hardware                  │
+│  data         — DataHub + DataCleaner + DatasetBuilder│
+│  hardware     — runtime detection + CPU fallback       │
+│  models/training/evaluation                           │
 │               — adapter implementations (planned)│
 └────────────────────┬─────────────────────────────┘
                      │ depends on
@@ -59,12 +60,12 @@
 | `storage.sqlite` | Experiment/run/metric metadata in SQLite (raw `sqlite3`) | Implemented |
 | `storage.filesystem` | Artifact storage under the workspace (checkpoints, logs) | Implemented |
 | `experiments.manager` | `ExperimentManager`: create/list/delete experiments, start/finish runs | Implemented |
-| `data` | DataHub (immutable import, inspection, validation, safe archives) and DataCleaner (configurable cleaning, quality reports, processed versions) for CSV/JSON/JSONL/TXT/ImageFolder | Implemented |
-| `data` (training adapter) | Dataset adapter implementations, splitting, preprocessing | Planned |
+| `data` | DataHub (immutable import, inspection, validation, safe archives), DataCleaner (configurable cleaning, quality reports, processed versions), and DatasetBuilder (seeded train/validation/test splits, stratification, integrity, leakage checks, version tracking) | Implemented |
+| `data` (training adapter) | Dataset adapter loading and preprocessing for pipeline integrations | Planned |
 | `models` | Model adapter implementations (sklearn, PyTorch, HF/PEFT) | Planned |
 | `training` | Training backend implementations, checkpointing, seeding | Planned |
 | `evaluation` | Evaluation backend implementations and metrics | Planned |
-| `hardware` | Hardware adapter implementations and tested compatibility matrix | Planned |
+| `hardware` | Runtime CPU/CUDA/ROCm/XPU/MPS detection, capability reports, core hardware adapter, and CPU fallback | Implemented; physical accelerator compatibility matrix pending |
 
 ### `apps/`
 
@@ -88,15 +89,15 @@ Enforced by convention and CI review; imports are checked in PRs.
    `pathlib`; no ML or web dependencies.
 4. **`experiments` sits on core + storage.** It orchestrates metadata but
    contains no model logic.
-5. **Adapters depend on core interfaces.** `data`, `models`, `evaluation`,
-   `training`, `hardware` implement `core.interfaces` and register in
-   `core.registry`. Heavy ML dependencies (torch, transformers, sklearn)
-   live behind optional extras (`[dl]`, `[classic]`) and are imported lazily
-   inside adapter modules.
+5. **Adapters depend on core interfaces.** Pipeline adapters implement
+   `core.interfaces`; optional plugins can register in `core.registry`. Heavy
+   ML dependencies (torch, transformers, sklearn) live behind optional extras
+   (`[dl]`, `[classic]`) and are imported lazily inside adapter modules. The
+   runtime hardware detector does not require PyTorch for CPU fallback.
 6. **No circular imports.** Dependency direction is strictly:
    `apps → experiments → {core, storage} ← adapters → core`.
-7. **CLI contains no business logic.** All commands delegate to
-   `ExperimentManager`.
+7. **CLI contains no business logic.** Commands delegate to core services such
+   as `ExperimentManager`, `DataHub`, `DataCleaner`, and `HardwareDetector`.
 8. **Pipeline execution is local and synchronous.** The orchestrator does not
    require a worker queue, network service, or distributed runtime.
 

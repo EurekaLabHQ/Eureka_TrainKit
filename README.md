@@ -24,11 +24,12 @@ scripts/       Developer utility scripts
 | Path | Contents | Status |
 | ---- | -------- | ------ |
 | `packages/trainkit` | Core engine: interfaces, config, registry, storage, experiments | Implemented |
-| `packages/trainkit/data` | DataHub + DataCleaner: local import, inspection, cleaning | Implemented |
+| `packages/trainkit/data` | DataHub, DataCleaner, and DatasetBuilder: local data, splitting, versions | Implemented |
+| `packages/trainkit/hardware` | Runtime CPU/CUDA/ROCm/XPU detection and CPU fallback | Implemented (mocked accelerator tests) |
 | `apps/cli` | Typer CLI (`etk`, incl. `etk data`) | Implemented |
 | `apps/api` | FastAPI backend | Planned (Phase 3) |
 | `apps/web` | React + TypeScript + Tailwind dashboard shell | Scaffold only |
-| `packages/trainkit/{models,training,evaluation,hardware}` | Adapters and engines | Planned (Phase 2+) |
+| `packages/trainkit/{models,training,evaluation}` | Adapters and engines | Planned (Phase 2+) |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for module responsibilities and
 dependency boundaries, and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)
@@ -82,13 +83,21 @@ etk data import examples/data_hub/data/people.csv
 etk data clean <dataset_id> --config examples/data_hub/cleaning/standard.yaml
 ```
 
+DatasetBuilder and hardware detection examples:
+
+```bash
+python examples/data_builder/run_builder.py
+python examples/hardware/run_hardware.py
+```
+
 ## Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — layers, module responsibilities, dependency rules
 - [SPECIFICATION.md](SPECIFICATION.md) — config schema, CLI commands, storage schema
 - [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) — phased roadmap and status
 - [CONTRIBUTING.md](CONTRIBUTING.md) — development workflow and standards
-- [docs/data.md](docs/data.md) — DataHub and DataCleaner guide
+- [docs/data.md](docs/data.md) — DataHub, DataCleaner, and DatasetBuilder guide
+- [docs/hardware.md](docs/hardware.md) — runtime hardware detection and fallback
 
 ## License
 

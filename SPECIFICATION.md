@@ -63,7 +63,7 @@ the original `name`/`dataset`/`training` shape.
 | `hyperparameters` | dict | `{}` | training-specific values |
 | `test_size` | float | `0.2` | `0 < test_size < 1` |
 | `random_state` | int \| null | `42` | reproducibility seed |
-| `device` | `auto` \| `cpu` \| `cuda` \| `mps` | `auto` | legacy device preference |
+| `device` | `auto` \| `cpu` \| `cuda` \| `rocm` \| `xpu` \| `mps` | `auto` | legacy device preference |
 | `epochs` | int | `1` | `>= 1` |
 | `batch_size` | int | `32` | `>= 1` |
 | `learning_rate` | float \| null | `null` | `> 0` when provided |
@@ -73,7 +73,8 @@ the original `name`/`dataset`/`training` shape.
 
 | Field | Type | Default | Rules |
 | ----- | ---- | ------- | ----- |
-| `device` | `auto` \| `cpu` \| `cuda` \| `mps` | `auto` | requested device |
+| `device` | `auto` \| `cpu` \| `cuda` \| `rocm` \| `xpu` \| `mps` | `auto` | requested device |
+| `required` | bool | `false` | fail instead of CPU fallback when unavailable |
 | `adapter` | str \| null | `null` | hardware adapter name |
 | `num_workers` | int | `0` | `>= 0` |
 | `mixed_precision` | bool | `false` | — |
@@ -130,6 +131,42 @@ The original `Dataset`, `Trainer`, and `Evaluator` names remain aliases for
 backwards compatibility; new pipeline implementations should use the explicit
 adapter names above. Adapters must not modify original datasets, and hardware
 adapters must only resolve hardware they have actually tested.
+
+## DatasetBuilder contract
+
+`trainkit.data.DatasetBuilder` accepts record sequences, `DatasetData`, or
+`DatasetMetadata` (with a DataHub). `split()`/`build()` returns a
+`DatasetBuildResult` containing `train`, `validation`, and `test` lists plus
+`integrity`, `leakage`, and `version` metadata. It supports:
+
+- `SplitRatios` or mapping/sequence ratios that sum to 1, with train > 0
+- `random_state`, `seed`, or `random_seed` for reproducible local RNG use
+- optional stratification by an explicit target or `label`/`target`/`class`/`y`
+- group-safe splitting and duplicate-feature leakage prevention
+- non-destructive integrity and cross-partition leakage reports
+- in-memory versions and optional JSON persistence under `builder_versions/`
+
+The result supports iteration, mapping-style access, and `to_dict()`. Original
+records and DataHub originals are never modified. See [docs/data.md](docs/data.md#datasetbuilder).
+
+## Hardware detection contract
+
+`trainkit.hardware.HardwareDetector` lazily checks the local runtime and returns
+dictionary-compatible `HardwareInfo`/`HardwareReport` objects. Stable fields are
+`device`, `available`, `backend`, and `memory_available`; capability details
+include vendor, name, count, compute capability, memory, and PyTorch version.
+Supported public devices are `cpu`, `cuda` (NVIDIA), `rocm` (AMD), `xpu`
+(Intel), and optional `mps`.
+
+A device is available only after runtime API checks and, when supported, a
+small tensor probe succeeds. Hardware presence reported by vendor commands is
+kept separate from framework compatibility. `select()` chooses an available
+accelerator for `auto`, otherwise CPU. An explicitly requested unavailable
+accelerator falls back to CPU unless `required=True`, which raises
+`HardwareUnavailableError` with code `hardware_unavailable`.
+`RuntimeHardwareAdapter` implements the core `HardwareAdapter` contract and
+returns `HardwareContext`. `HardwareConfig.device` accepts `rocm` and `xpu`, and
+`HardwareConfig.required` controls fallback. See [docs/hardware.md](docs/hardware.md).
 
 ## Pipeline lifecycle
 

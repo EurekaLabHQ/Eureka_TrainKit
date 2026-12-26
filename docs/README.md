@@ -8,4 +8,5 @@ repository root:
 - [SPECIFICATION](../SPECIFICATION.md) — config, CLI, and storage contracts
 - [IMPLEMENTATION_PLAN](../IMPLEMENTATION_PLAN.md) — phased roadmap
 - [CONTRIBUTING](../CONTRIBUTING.md) — development workflow
-- [data.md](data.md) — DataHub and DataCleaner: formats, API, cleaning, safety
+- [data.md](data.md) — DataHub, DataCleaner, and DatasetBuilder: formats, splitting, versions, leakage checks
+- [hardware.md](hardware.md) — runtime device detection, capabilities, and CPU fallback

@@ -64,6 +64,8 @@
         "auto",
         "cpu",
         "cuda",
+        "rocm",
+        "xpu",
         "mps"
       ],
       "title": "Device",

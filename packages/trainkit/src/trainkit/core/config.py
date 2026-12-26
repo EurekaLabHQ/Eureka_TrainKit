@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from .errors import ConfigError, ErrorCode
 
-Device = Literal["auto", "cpu", "cuda", "mps"]
+Device = Literal["auto", "cpu", "cuda", "rocm", "xpu", "mps"]
 SourceType = Literal["csv", "json", "hf", "memory"]
 
 
@@ -110,6 +110,10 @@ class HardwareConfig(_ConfigModel):
     """Hardware request and adapter selection."""
 
     device: Device = Field(default="auto", description="Requested device")
+    required: bool = Field(
+        default=False,
+        description="Fail instead of falling back to CPU when the requested accelerator is unavailable",
+    )
     adapter: str | None = Field(default=None, description="Optional hardware adapter name")
     num_workers: int = Field(default=0, ge=0, description="Local data/worker count")
     mixed_precision: bool = Field(default=False, description="Request mixed precision")

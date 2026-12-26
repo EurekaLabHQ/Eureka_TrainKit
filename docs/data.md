@@ -143,3 +143,70 @@ formats are identified by signature with unknown dimensions. Install
   it does not transcode images.
 - No visual annotation platform is included (out of scope for this module).
 - Archive support covers ZIP and tar variants only; no RAR/7z.
+
+## DatasetBuilder
+
+`DatasetBuilder` adds reproducible train/validation/test partitions on top of
+the same record representation. It has no NumPy, pandas, or scikit-learn
+dependency and never modifies the input records.
+
+```python
+from trainkit.data import DatasetBuilder
+
+builder = DatasetBuilder(
+    ratios={"train": 0.7, "validation": 0.15, "test": 0.15},
+    random_state=42,
+)
+result = builder.split(records, stratify=True)  # auto-detects label/target/class/y
+
+print(result.version.counts)
+print(result.train, result.validation, result.test)
+print(result.integrity.valid, result.leakage.valid)
+print(result.version.version_id, result.version.split_checksum)
+```
+
+The result can be unpacked as `train, validation, test`, accessed with
+`result["train"]`/`result["val"]`, or serialized with `result.to_dict()`.
+Ratios can be supplied as `SplitRatios`, a mapping, or a three-item sequence;
+`train_ratio`, `validation_ratio`/`val_ratio`, `test_ratio`, and
+`test_size`/`val_size` forms are also accepted. Seeds are accepted as
+`random_state`, `seed`, or `random_seed` and use a local RNG.
+
+### Splitting and leakage checks
+
+- Counts are allocated exactly with largest remainders; positive partitions
+  are kept non-empty when the input is large enough.
+- Stratified splitting preserves global partition sizes and approximates each
+  class ratio. Group-aware splitting keeps a `group_column` together; when all
+  groups have one label, stratification is applied within classes. Mixed-label
+  groups use the group-safe fallback rather than risking group leakage.
+- `prevent_leakage=True` keeps duplicate feature rows in one partition.
+- `check_leakage()` (also available as `detect_leakage()`) reports
+  `feature_leakage`, `duplicate_across_splits`, `group_leakage`, and
+  `target_leakage`. Pass a `DatasetBuildResult` directly or supply three
+  partitions. `raise_on_leakage=True` makes `split()` fail when findings exist.
+- `validate_integrity()` / `validate_dataset()` report malformed records,
+  duplicates, missing values, inconsistent schemas, empty datasets, and
+  optional checksum mismatches without writing anything.
+
+### Version tracking
+
+Every build receives a UUID `version_id`, a per-dataset version number, source
+and content checksums, a split checksum, ratios, seed, and partition counts.
+Versions are always tracked in memory. If `version_root` or a DataHub is
+provided, builds also persist below `builder_versions/`:
+
+```
+<version_root>/<dataset_id>/<version_id>/
+  train.json
+  validation.json
+  test.json
+  metadata.json
+```
+
+For a DataHub, the same layout is placed under
+`<dataset.root>/builder_versions/`; it is intentionally separate from the
+cleaning `versions/` directory. `list_versions()`, `get_version()`, and
+`build_from_hub()` expose the persisted history. JSON persistence uses
+`default=str` for non-JSON record values. Original DataHub files and cleaning
+versions are never changed.
