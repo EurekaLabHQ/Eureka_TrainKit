@@ -479,14 +479,26 @@ class TrainKitService:
 
     @staticmethod
     def _target_column(config: CoreConfig, records: Sequence[Mapping[str, Any]]) -> str:
-        if config.dataset.target_column:
-            return config.dataset.target_column
-        for candidate in ("target", "label", "y", "class"):
-            if records and candidate in records[0]:
-                return candidate
-        raise DataValidationError(
-            "A target_column is required (or use a target/label/y/class column)"
-        )
+        target = config.dataset.target_column
+        if not target:
+            for candidate in ("target", "label", "y", "class"):
+                if records and candidate in records[0]:
+                    target = candidate
+                    break
+            else:
+                raise DataValidationError(
+                    "A target_column is required (or use a target/label/y/class column)"
+                )
+        # Inferred targets are only known once the records have been loaded.
+        if target in (config.dataset.feature_columns or []):
+            message = f"feature_columns must not include target_column {target!r}"
+            raise ConfigError(
+                message,
+                errors=[
+                    {"loc": ["dataset", "feature_columns"], "msg": message, "type": "value_error"}
+                ],
+            )
+        return target
 
     def _split_records(
         self, config: CoreConfig, records: Sequence[Mapping[str, Any]]

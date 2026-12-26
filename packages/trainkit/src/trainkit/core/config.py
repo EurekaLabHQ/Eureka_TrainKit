@@ -10,7 +10,15 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from .errors import ConfigError, ErrorCode
 
@@ -57,13 +65,18 @@ class DatasetConfig(_ConfigModel):
 
     @field_validator("feature_columns")
     @classmethod
-    def validate_feature_columns(cls, value: list[str] | None) -> list[str] | None:
+    def validate_feature_columns(
+        cls, value: list[str] | None, info: ValidationInfo
+    ) -> list[str] | None:
         if value is None:
             return value
         if any(not column.strip() for column in value):
             raise ValueError("feature_columns must contain non-empty names")
         if len(set(value)) != len(value):
             raise ValueError("feature_columns must be unique")
+        target_column = info.data.get("target_column")
+        if target_column in value:
+            raise ValueError(f"feature_columns must not include target_column {target_column!r}")
         return value
 
 
