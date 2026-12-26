@@ -313,6 +313,8 @@ def test_warmup_ratio_is_translated_for_warmup_steps_versions(tmp_path: Path) ->
 
 
 def test_collator_pads_labels_with_ignore_index() -> None:
+    pytest.importorskip("torch")
+
     from trainkit.llm.trainer import SFTDataCollator
 
     batch = SFTDataCollator(FakeTokenizer())(
