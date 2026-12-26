@@ -71,3 +71,16 @@ Fix SQLite run metrics serialization
 Include: Python/Node versions, OS, the config or command that triggered the
 issue, and the full traceback. For hardware issues, state the exact
 hardware/driver — compatibility is only claimed when tested.
+
+## Community scope and conduct
+
+Participants must follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+Sandcovery live execution, paid/provider routing, and the next-phase roadmap are
+maintainer-led. Community issues and PRs are welcome for reproducible local
+bugs, tests, documentation, and improvements tied to current
+[KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) entries.
+
+`TEST_REPORT.md` and `RELEASE_CHECKLIST.md` are dated audit snapshots, not
+current release approval. Before filing or reviewing an issue, check the latest
+CI run and current code so contributors do not report already-fixed behavior.
