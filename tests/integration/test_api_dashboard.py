@@ -97,7 +97,8 @@ def test_live_training_evaluation_report_and_registry(client: TestClient, tmp_pa
     dataset = _import(client, _write_csv(tmp_path / "training.csv"))
     job = _launch(client, dataset["dataset_id"])
 
-    with client.websocket_connect(f"/ws/events?job_id={job['job_id']}") as socket:
+    stream = f"/ws/events?job_id={job['job_id']}"
+    with client.websocket_connect(stream) as socket:
         snapshot = socket.receive_json()
         assert snapshot["type"] == "job_snapshot"
         event_types = []
@@ -108,6 +109,15 @@ def test_live_training_evaluation_report_and_registry(client: TestClient, tmp_pa
             if event.get("event_type") in {"job_completed", "job_failed"}:
                 break
         assert event_types[-1] == "job_completed", event_types
+        close = socket.receive()
+        assert close["type"] == "websocket.close" and close["code"] == 1000
+
+    # A late subscriber should receive the same events and a clean close.
+    with client.websocket_connect(stream) as socket:
+        assert socket.receive_json()["type"] == "job_snapshot"
+        assert [socket.receive_json()["event"]["event_type"] for _ in event_types] == event_types
+        close = socket.receive()
+        assert close["type"] == "websocket.close" and close["code"] == 1000
 
     for _ in range(100):
         current = client.get(f"/api/training/runs/{job['job_id']}").json()
