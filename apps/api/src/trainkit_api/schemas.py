@@ -59,6 +59,38 @@ class EvaluationRunRequest(BaseModel):
     metrics: list[str] | None = None
 
 
+class EvaluationReportResponse(BaseModel):
+    """Flat EvalLab report consumed by the evaluation dashboard."""
+
+    model_config = ConfigDict(extra="allow")
+
+    average: str | None = None
+    labels: list[str | int | float | bool | None] = Field(default_factory=list)
+    confusion_matrix: list[list[int]] | None = None
+    per_class: dict[str, dict[str, float | int]] | None = None
+
+
+class EvaluationTrainingResponse(BaseModel):
+    """Training metadata returned alongside an on-demand evaluation."""
+
+    history: list[dict[str, Any]]
+    events: list[dict[str, Any]]
+    checkpoints: list[str]
+    epochs: int
+    steps: int
+
+
+class EvaluationRunResponse(BaseModel):
+    """Dashboard response for ``POST /api/evaluation/runs``."""
+
+    experiment_id: str
+    run_id: str
+    resumed_from: str | None
+    metrics: dict[str, Any]
+    evaluation: EvaluationReportResponse
+    training: EvaluationTrainingResponse
+
+
 class ModelExportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -137,6 +169,9 @@ __all__ = [
     "CloudTrainingRunRequest",
     "DatasetBuildRequest",
     "DatasetPathImportRequest",
+    "EvaluationReportResponse",
+    "EvaluationRunResponse",
+    "EvaluationTrainingResponse",
     "EvaluationRunRequest",
     "ExperimentCreateRequest",
     "ModelExportRequest",
