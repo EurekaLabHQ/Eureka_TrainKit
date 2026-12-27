@@ -118,8 +118,11 @@ class SklearnModelAdapter(ModelAdapter):
         with output.open("wb") as handle:
             pickle.dump(estimator, handle)
 
-    def load(self, path: Path) -> Any:
-        with Path(path).open("rb") as handle:
+    def load(self, path: Path, *, trusted: bool = False) -> Any:
+        """Unpickle a trusted local estimator. Loading can execute code."""
+        from ..training.checkpoints import trusted_local_path
+
+        with trusted_local_path(path, trusted=trusted).open("rb") as handle:
             self._model = pickle.load(handle)
         return self._model
 

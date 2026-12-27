@@ -143,9 +143,28 @@ Each checkpoint contains:
 - inferred `model_params`, `input_dim`, `num_classes`, and `in_channels` for
   reconstructing built-in PyTorch architectures.
 
-Use `trainkit.training.checkpoints.load_checkpoint()` and the restore helpers
-for trusted local files. PyTorch checkpoints can contain RNG and estimator
-metadata, so loading uses `weights_only=False`; do not load untrusted files.
+### Checkpoint trust boundary
+
+Only restore checkpoints you produced and kept in a private local workspace.
+Both scikit-learn pickle files and full PyTorch snapshots (`weights_only=False`
+for RNG and other training state) can execute code during loading. Remote,
+downloaded, shared, or otherwise untrusted checkpoints are unsupported.
+Copying a file into the workspace does not establish its provenance.
+
+`trainkit.training.checkpoints.load_checkpoint(path, trusted=True)` requires
+explicit confirmation before reading `.pkl`, `.pt`, or `.pth` files. The same
+flag is required for `restore_sklearn_checkpoint(payload, trusted=True)` when
+restoring serialized estimator bytes. Never derive this flag from file metadata.
+
+The public `SklearnModelAdapter` and `PyTorchModelAdapter` follow the same rule.
+After saving a model locally with `adapter.save(path)`, use
+`adapter.load(path, trusted=True)` only if you still trust its contents.
+Omitting the flag raises `CheckpointError` before either deserializer runs.
+
+Resume, evaluation, and export select registered relative paths inside
+`artifacts/<experiment_id>/checkpoints/`. These workflows trust the workspace
+owner to protect both the database and files against modification. Path checks
+cannot authenticate contents or detect network mounts.
 
 When `checkpoint_dir` is set, events are also appended to
 `training_log.jsonl`. Use `log_file` to choose a different JSONL path. Logs and

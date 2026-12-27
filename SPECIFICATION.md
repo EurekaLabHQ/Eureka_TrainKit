@@ -210,7 +210,10 @@ applicable, epoch, global step, available Python/NumPy/torch random states,
 metrics, configuration, and inferred PyTorch architecture metadata. PyTorch
 uses `.pt`; scikit-learn uses a documented fitted-estimator `.pkl` snapshot.
 Writes are atomic. JSONL event logs default to `training_log.jsonl` beneath the
-checkpoint directory. Checkpoint loading is restricted to trusted local files.
+checkpoint directory. Direct loading requires `load_checkpoint(path, trusted=True)`
+or `adapter.load(path, trusted=True)` for trusted local files. Resume and
+evaluation trust only registered checkpoints
+within the experiment's local `checkpoints/` directory (see `docs/training.md`).
 
 See [docs/training.md](docs/training.md) for input forms, callback hooks,
 scheduler options, restoration helpers, and limitations.

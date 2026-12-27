@@ -495,12 +495,11 @@ def create_app(
             )
             history, queue = services.broker.subscribe(job_id)
             try:
-                for event in history:
-                    await websocket.send_json(
-                        {"type": "job_event", "job_id": job_id, "event": event}
-                    )
+                replay = iter(history)
                 while True:
-                    event = await _next_event(websocket, queue)
+                    event = next(replay, None)
+                    if event is None:
+                        event = await _next_event(websocket, queue)
                     if event is _DISCONNECT:
                         break
                     if event is _NO_EVENT:
@@ -508,6 +507,9 @@ def create_app(
                     await websocket.send_json(
                         {"type": "job_event", "job_id": job_id, "event": event}
                     )
+                    if event.get("event_type") in {"job_completed", "job_failed"}:
+                        await websocket.close(code=1000)
+                        return
             finally:
                 services.broker.unsubscribe(job_id, queue)
         except (WebSocketDisconnect, RuntimeError):
