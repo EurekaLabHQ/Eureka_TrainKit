@@ -1,20 +1,35 @@
 # Eureka TrainKit v0.1.0 Release Checklist
 
-Audit date: 2026-12-26 (UTC)
+Original audit: 2026-12-26 (UTC). Status updated: 2026-12-27 (UTC).
 
 ## Decision
 
 **BLOCKED — do not recommend the v0.1.0 release.**
 
-The repository is installable and the classic CPU workflow works, but the audit found
-release-blocking training, reproducibility, integration, and security defects. The
-LLM path has mock-based coverage only, and physical accelerator compatibility has
-not been tested. Passing frontend checks do not clear these findings.
+[Main CI run 52071617593](https://github.com/EurekaLabHQ/Eureka_TrainKit/actions/runs/52071617593)
+passed both jobs. The [test report](TEST_REPORT.md) records the exact counts and
+scope. The following status applies to `32ccb8c`; the original findings and
+clearance criteria are retained below for traceability.
 
-This checklist is an audit result, not a release approval. No implementation code
-was changed during the audit.
+## Current blocker status — 2026-12-27
 
-## Scope and evidence
+| Audit IDs | Status and evidence |
+| --- | --- |
+| RB-01 | Addressed for CPU checkpoint evaluation by [#12](https://github.com/EurekaLabHQ/Eureka_TrainKit/pull/12) and [#14](https://github.com/EurekaLabHQ/Eureka_TrainKit/pull/14). Six regression tests passed, including CLI evaluation. |
+| RB-03 | [#9](https://github.com/EurekaLabHQ/Eureka_TrainKit/pull/9) rejects explicit target features with [regression coverage](tests/integration/test_target_feature_validation.py). |
+| RB-07 | [#14](https://github.com/EurekaLabHQ/Eureka_TrainKit/pull/14) enforces artifact containment with [storage tests](tests/unit/test_storage.py). Keep the local store private. |
+| RB-06 | **Partial.** [#11](https://github.com/EurekaLabHQ/Eureka_TrainKit/pull/11) corrected the dashboard response mapping. Verify the complete API-to-UI flow end to end. |
+| RB-08 | **Partial.** [#13](https://github.com/EurekaLabHQ/Eureka_TrainKit/pull/13) requires trusted local checkpoint loading. Restrict API host paths and sanitize errors before broader deployment. |
+| RB-10 | **Partial.** The optional collator guard works and Ruff passes. Verify ImageFolder with Pillow and run the optional dependency matrix for the claimed scope. |
+| RB-02, RB-04, RB-05 | **Open.** Default BCE, per-run checkpoint history and immutable dataset reuse remain unresolved. |
+| RB-09, RB-11, RB-12, RB-13 | **Open.** LLM validation and output isolation, record-based CNN input, reproducible resume and device propagation still require clearance. |
+
+Physical accelerator compatibility remains unverified. The conditions at the end
+of this checklist still apply.
+
+## Historical audit — 2026-12-26 (UTC)
+
+### Scope and evidence
 
 The audit covered the working tree, including the existing uncommitted LLM
 increment. It reviewed architecture, packaging, CLI, FastAPI, React, datasets,
@@ -26,7 +41,7 @@ Primary evidence is recorded in [TEST_REPORT.md](TEST_REPORT.md). Current known
 limitations and unsupported combinations are recorded in
 [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
 
-## Mandatory MVP acceptance criteria
+### Mandatory MVP acceptance criteria
 
 | Area | Required outcome | Audit result | Evidence |
 | --- | --- | --- | --- |
@@ -47,7 +62,7 @@ limitations and unsupported combinations are recorded in
 | Error handling and security | Structured errors; safe local artifact and checkpoint handling | **Fail** | Artifact traversal, unsafe deserialization, unrestricted host paths, and internal exception disclosure are present. |
 | CI and documentation | Repeatable checks and accurate release documentation | **Fail** | CI omits `dl` and `llm`; Ruff format check fails; several documents contain stale status/count claims. |
 
-## Release-blocking findings
+### Original release-blocking findings
 
 | ID | Severity | Finding | Required clearance |
 | --- | --- | --- | --- |
