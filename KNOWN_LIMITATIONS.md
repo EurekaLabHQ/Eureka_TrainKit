@@ -98,8 +98,9 @@ unfinished. See [TEST_REPORT.md](TEST_REPORT.md) for commands and reproductions 
 
 ## Storage and security boundaries
 
-- `FilesystemArtifactStore` public methods do not consistently enforce containment;
-  `../` names and unsafe experiment IDs can escape the intended directory.
+- `FilesystemArtifactStore` rejects unsafe identifiers, traversal and redirected
+  paths. Use a private local store: these checks cannot prevent concurrent
+  directory replacement by another process with write access.
 - Checkpoint loading uses pickle/`weights_only=False`. Only trusted local
   checkpoints are safe with the current implementation.
 - The dataset path-import API accepts arbitrary absolute host paths. The current

@@ -69,7 +69,7 @@ def test_cnn_checkpoint_restoration_and_evaluation(tmp_path: Path, legacy_payloa
         model_params=params,
     ).train(features, labels)
     checkpoint = tmp_path / "final.pt"
-    payload = load_checkpoint(checkpoint)
+    payload = load_checkpoint(checkpoint, trusted=True)
     assert payload["num_classes"] == payload["model_params"]["num_classes"] == 3
     assert payload["in_channels"] == payload["model_params"]["in_channels"] == 2
 
@@ -80,10 +80,11 @@ def test_cnn_checkpoint_restoration_and_evaluation(tmp_path: Path, legacy_payloa
         payload.pop("num_classes")
         payload.pop("in_channels")
         torch.save(payload, checkpoint)
+        payload = load_checkpoint(checkpoint, trusted=True)
 
     service = TrainKitService(tmp_path / "workspace")
     config = _config("cnn", params)
-    adapter, model, _ = service._restore_for_evaluation(config, checkpoint)
+    adapter, model, _ = service._restore_for_evaluation(config, payload)
 
     for name, value in trained.model.state_dict().items():
         torch.testing.assert_close(model.state_dict()[name], value)

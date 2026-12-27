@@ -234,6 +234,13 @@ historical queries, experiment comparisons, training-result ingestion, and JSON
 or Markdown reproducibility reports. See [docs/evaluation.md](docs/evaluation.md)
 for examples and averaging semantics.
 
+`FilesystemArtifactStore` accepts a single directory name as the experiment ID
+and relative artifact names such as `checkpoints/run/model.pt`. Both slash
+styles separate components. Absolute paths, traversal, and links within the
+store are rejected with `ValueError`, including during listing. Keep the local
+store private: path validation assumes other processes cannot concurrently
+replace directories during an operation.
+
 ## Pipeline lifecycle
 
 `PipelineState` values are uppercase:

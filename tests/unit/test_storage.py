@@ -100,6 +100,84 @@ def artifact_store(tmp_path: Path) -> FilesystemArtifactStore:
 
 
 class TestFilesystemArtifactStore:
+    @staticmethod
+    def _assert_rejected(store: FilesystemArtifactStore, experiment: str, name: str) -> None:
+        for method, args in (
+            (store.artifact_path, ()),
+            (store.save_artifact, (b"changed",)),
+            (store.save_text, ("changed",)),
+            (store.load_artifact, ()),
+            (store.load_text, ()),
+            (store.delete_artifact, ()),
+        ):
+            with pytest.raises(ValueError):
+                method(experiment, name, *args)
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "",
+            ".",
+            "..",
+            "../escaped.txt",
+            "logs/../escaped.txt",
+            r"..\escaped.txt",
+            "/absolute",
+            r"\rooted",
+            r"C:\outside",
+            "C:relative",
+            r"\\server\share\file",
+            "logs/file:stream",
+            "logs/NUL",
+            "logs/.. /file",
+        ],
+    )
+    def test_invalid_names(self, artifact_store: FilesystemArtifactStore, name: str) -> None:
+        self._assert_rejected(artifact_store, "exp", name)
+        assert not list(artifact_store.root.iterdir())
+
+    @pytest.mark.parametrize("experiment", ["", ".", "..", "../other", "a/b", r"a\b", "C:exp"])
+    def test_invalid_ids(self, artifact_store: FilesystemArtifactStore, experiment: str) -> None:
+        self._assert_rejected(artifact_store, experiment, "file")
+        with pytest.raises(ValueError):
+            artifact_store.list_artifacts(experiment)
+        assert not list(artifact_store.root.iterdir())
+
+    def test_native_absolute_paths(
+        self, artifact_store: FilesystemArtifactStore, tmp_path: Path
+    ) -> None:
+        outside = tmp_path / "file"
+        outside.write_bytes(b"original")
+        self._assert_rejected(artifact_store, "exp", str(outside))
+        self._assert_rejected(artifact_store, str(tmp_path), "file")
+        with pytest.raises(ValueError):
+            artifact_store.list_artifacts(str(tmp_path))
+        assert outside.read_bytes() == b"original"
+
+    @pytest.mark.parametrize("component", ["exp", "exp/sub", "exp/sub/file"])
+    def test_link_escape(self, artifact_store: FilesystemArtifactStore, component: str) -> None:
+        target = artifact_store.save_artifact("other", "sub/file", b"original")
+        link = artifact_store.root / component
+        link.parent.mkdir(parents=True, exist_ok=True)
+        destination = artifact_store.root / "other" / Path(component).relative_to("exp")
+        try:
+            link.symlink_to(destination, target_is_directory=destination.is_dir())
+        except OSError:
+            pytest.skip("Symlink creation unavailable")
+        self._assert_rejected(artifact_store, "exp", "sub/file")
+        with pytest.raises(ValueError):
+            artifact_store.list_artifacts("exp")
+        assert target.read_bytes() == b"original"
+        assert link.is_symlink()
+
+    def test_health_check_preserves_existing_file(
+        self, artifact_store: FilesystemArtifactStore
+    ) -> None:
+        existing = artifact_store.root / ".healthcheck"
+        existing.write_bytes(b"original")
+        assert artifact_store.health_check()
+        assert existing.read_bytes() == b"original"
+
     def test_save_and_load_binary(self, artifact_store: FilesystemArtifactStore) -> None:
         path = artifact_store.save_artifact("exp-1", "model.bin", b"\x00\x01\x02")
         assert path.exists()
