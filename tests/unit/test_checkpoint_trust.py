@@ -87,5 +87,5 @@ def test_service_rejects_symlink_escape(tmp_path, monkeypatch):
         link.symlink_to(target)
     except OSError:
         pytest.skip("Symlink creation unavailable")
-    with pytest.raises(ValueError, match="checkpoints directory"):
+    with pytest.raises(ValueError, match="redirect through links"):
         service._checkpoint_path("exp")
