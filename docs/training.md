@@ -156,6 +156,11 @@ explicit confirmation before reading `.pkl`, `.pt`, or `.pth` files. The same
 flag is required for `restore_sklearn_checkpoint(payload, trusted=True)` when
 restoring serialized estimator bytes. Never derive this flag from file metadata.
 
+The public `SklearnModelAdapter` and `PyTorchModelAdapter` follow the same rule.
+After saving a model locally with `adapter.save(path)`, use
+`adapter.load(path, trusted=True)` only if you still trust its contents.
+Omitting the flag raises `CheckpointError` before either deserializer runs.
+
 Resume, evaluation, and export select registered relative paths inside
 `artifacts/<experiment_id>/checkpoints/`. These workflows trust the workspace
 owner to protect both the database and files against modification. Path checks

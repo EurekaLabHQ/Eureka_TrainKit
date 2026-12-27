@@ -188,14 +188,8 @@ def restore_random_state(state: Mapping[str, Any]) -> None:
         raise CheckpointError(f"Unable to restore random state: {exc}") from exc
 
 
-def load_checkpoint(path: str | Path, *, trusted: bool = False) -> dict[str, Any]:
-    """Load a trusted local checkpoint.
-
-    PyTorch checkpoints can contain RNG state and estimator metadata, so the
-    full snapshots require unrestricted deserialization. Set ``trusted=True``
-    only for files produced and kept in a trusted local workspace. Loading
-    either format can execute arbitrary code.
-    """
+def trusted_local_path(path: str | Path, *, trusted: bool) -> Path:
+    """Require explicit trust before accessing a model or checkpoint file."""
     if trusted is not True:
         raise CheckpointError("Checkpoint loading requires explicit trust (trusted=True)")
     checkpoint_path = Path(path)
@@ -204,11 +198,23 @@ def load_checkpoint(path: str | Path, *, trusted: bool = False) -> dict[str, Any
         ":" in part for part in local.parts if part != local.anchor
     ):
         raise CheckpointError("Only trusted local checkpoint files are supported")
+    if not checkpoint_path.is_file():
+        raise CheckpointError("Expected a regular checkpoint file", path=str(path))
+    return checkpoint_path
+
+
+def load_checkpoint(path: str | Path, *, trusted: bool = False) -> dict[str, Any]:
+    """Load a trusted local checkpoint.
+
+    PyTorch checkpoints can contain RNG state and estimator metadata, so the
+    full snapshots require unrestricted deserialization. Set ``trusted=True``
+    only for files produced and kept in a trusted local workspace. Loading
+    either format can execute arbitrary code.
+    """
+    checkpoint_path = trusted_local_path(path, trusted=trusted)
     if checkpoint_path.suffix.lower() not in {".pt", ".pth", ".pkl"}:
         raise CheckpointError("Unsupported checkpoint extension")
     try:
-        if not checkpoint_path.is_file():
-            raise CheckpointError("Expected a regular checkpoint file")
         if checkpoint_path.suffix.lower() in {".pt", ".pth"}:
             import torch
 

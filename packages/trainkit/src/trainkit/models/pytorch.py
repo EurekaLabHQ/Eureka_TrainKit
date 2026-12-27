@@ -212,12 +212,12 @@ class PyTorchModelAdapter(ModelAdapter):
             output,
         )
 
-    def load(self, path: Path) -> Any:
-        torch_module = require_torch()
-        try:
-            payload = torch_module.load(Path(path), map_location="cpu", weights_only=False)
-        except TypeError:  # PyTorch versions before the weights_only argument
-            payload = torch_module.load(Path(path), map_location="cpu")
+    def load(self, path: Path, *, trusted: bool = False) -> Any:
+        """Restore a trusted local model. Full snapshots can execute code."""
+        from ..training.checkpoints import trusted_local_path
+
+        path = trusted_local_path(path, trusted=trusted)
+        payload = require_torch().load(path, map_location="cpu", weights_only=False)
         if self._model is None:
             model_type = payload.get("model_type", self.model_type)
             params = dict(

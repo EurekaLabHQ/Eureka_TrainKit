@@ -8,8 +8,28 @@ from unittest.mock import Mock
 import pytest
 
 from trainkit.experiments.service import TrainKitService
+from trainkit.models import PyTorchModelAdapter, SklearnModelAdapter
 from trainkit.training.checkpoints import load_checkpoint, restore_sklearn_checkpoint
 from trainkit.training.errors import CheckpointError
+
+
+@pytest.mark.parametrize("adapter_type", [SklearnModelAdapter, PyTorchModelAdapter])
+def test_adapter_rejects_untrusted_and_remote_files(adapter_type, tmp_path, monkeypatch):
+    adapter = adapter_type()
+    path = tmp_path / "model.bin"
+    path.touch()
+    torch = Mock()
+    loader = Mock()
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setattr(pickle, "load", loader)
+    with pytest.raises(CheckpointError, match="trusted=True"):
+        adapter.load(path)
+    with pytest.raises(CheckpointError, match="trusted=True"):
+        adapter.load(path, trusted=False)
+    with pytest.raises(CheckpointError, match="local"):
+        adapter.load(Path("https://host/model.bin"), trusted=True)
+    loader.assert_not_called()
+    torch.load.assert_not_called()
 
 
 @pytest.mark.parametrize("suffix", [".pkl", ".pt", ".pth"])
