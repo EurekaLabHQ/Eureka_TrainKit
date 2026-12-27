@@ -65,7 +65,7 @@ def test_logistic_regression_checkpoint_events_and_logs(tmp_path: Path) -> None:
     ]
     assert len(log_records) == len(result.events)
 
-    payload = load_checkpoint(result.checkpoints[0])
+    payload = load_checkpoint(result.checkpoints[0], trusted=True)
     assert payload["epoch"] == 1
     assert payload["step"] == 1
     assert payload["model_weights"] is not None
@@ -128,7 +128,7 @@ def test_mlp_training_loop_callbacks_and_checkpoint_state(tmp_path: Path) -> Non
     assert result.metadata["scheduler"] == "step"
     assert (tmp_path / "final.pt").is_file()
 
-    payload = load_checkpoint(tmp_path / "final.pt")
+    payload = load_checkpoint(tmp_path / "final.pt", trusted=True)
     assert payload["epoch"] == result.epochs
     assert payload["step"] == result.steps
     assert payload["model_state_dict"]

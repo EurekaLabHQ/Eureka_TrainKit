@@ -178,11 +178,15 @@ evaluation:
     assert "Experiment:" in result.stdout
 
 
-def test_sklearn_train_evaluate_export_and_resume(workspace: Path, tmp_path: Path) -> None:
+def test_sklearn_train_evaluate_export_and_resume(
+    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pytest.importorskip("numpy")
     pytest.importorskip("sklearn")
     data = _write_csv(tmp_path / "train.csv")
     config = _write_config(tmp_path / "config.yaml", data)
+    monkeypatch.chdir(workspace.parent)
+    monkeypatch.setenv("TRAINKIT_WORKSPACE", workspace.name)
     assert runner.invoke(app, ["init", str(workspace)]).exit_code == 0
 
     started = runner.invoke(app, ["train", "start", "--config", str(config)])
