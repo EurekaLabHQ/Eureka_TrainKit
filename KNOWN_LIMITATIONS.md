@@ -116,8 +116,10 @@ unfinished. See [TEST_REPORT.md](TEST_REPORT.md) for commands and reproductions 
 - One wheel bundles the core library, CLI, and API. Base dependencies include
   Typer, which conflicts with the documented independently installable,
   dependency-light core packaging goal.
-- CI installs only `dev,api,classic`; it does not install `dl` or `llm`, so those
-  backends are skipped or untested in the declared CI job.
+- The general CI test step installs `dev,api,classic`. A dedicated CPU PyTorch
+  step installs `torch` and tests checkpoint evaluation (MLP through the service
+  and CLI, CNN through training-engine restoration). Other `dl` paths, hardware
+  accelerators, and `llm` backends remain skipped or untested in CI.
 - Ruff lint passes, but Ruff format check fails for eight files.
 - `SPECIFICATION.md` and `ARCHITECTURE.md` still contain planned labels for
   implemented API/frontend components. `IMPLEMENTATION_PLAN.md` contains historical
