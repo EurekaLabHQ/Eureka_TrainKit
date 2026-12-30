@@ -402,6 +402,12 @@ Index: `idx_runs_experiment` on `runs(experiment_id)`.
 | `experiment_datasets` | Dataset name/version, source/artifact paths, and metadata |
 | `experiment_checkpoints` | Checkpoint name/path, run ID, epoch, step, and metadata |
 
+Checkpoint names are unique per experiment and run. Legacy associations without
+a run retain one row per experiment and name. `TrainKitService.evaluate()` and
+`resume()` accept `checkpoint_run_id` and `checkpoint_name`. A registered relative
+path selects an exact artifact through `--checkpoint`; a bare name selects the
+newest matching association. Equal timestamps are ordered by checkpoint ID.
+
 These tables are created with `IF NOT EXISTS`; opening an older database adds
 the tables without removing existing experiment or run records.
 

@@ -589,9 +589,11 @@ class TrainKitService:
         )
 
     def _checkpoint_path(
-        self, experiment_id: str, name: str | None = None
+        self, experiment_id: str, name: str | None = None, *, run_id: str | None = None
     ) -> tuple[dict[str, Any], Path]:
         checkpoints = self.manager.get_checkpoints(experiment_id)
+        if run_id is not None:
+            checkpoints = [item for item in checkpoints if item["run_id"] == run_id]
         if name is not None:
             checkpoints = [
                 item for item in checkpoints if item["name"] == name or item["path"] == name
@@ -599,7 +601,7 @@ class TrainKitService:
         if not checkpoints:
             suffix = f" named {name!r}" if name else ""
             raise KeyError(f"No checkpoint found for experiment {experiment_id}{suffix}")
-        selected = max(checkpoints, key=lambda item: item["created_at"])
+        selected = max(checkpoints, key=lambda item: (item["created_at"], item.get("id", 0)))
         # Only the local workspace owner is trusted to write these artifacts.
         root = self.manager.artifacts.root.resolve() / experiment_id / "checkpoints"
         relative = Path(selected["path"])
@@ -649,8 +651,8 @@ class TrainKitService:
                 listeners=[event_listener] if event_listener is not None else [],
             )
             training = engine.train(prepared.train_split)
-            evaluation = self._evaluate(config, adapter, training, prepared)
             self.manager.record_training_result(experiment_id, training, run_id=run_id)
+            evaluation = self._evaluate(config, adapter, training, prepared)
             self.manager.record_evaluation(experiment_id, evaluation, run_id=run_id)
             self.manager.finish_run(run_id, experiment_id, "completed")
             return RunOutcome(experiment_id, run_id, training, evaluation)
@@ -684,11 +686,14 @@ class TrainKitService:
         experiment_id: str,
         *,
         checkpoint_name: str | None = None,
+        checkpoint_run_id: str | None = None,
         event_listener: EventListener | None = None,
     ) -> RunOutcome:
         details = self.manager.history(experiment_id)
         config = self.load_config(details["config"])
-        _, checkpoint = self._checkpoint_path(experiment_id, checkpoint_name)
+        _, checkpoint = self._checkpoint_path(
+            experiment_id, checkpoint_name, run_id=checkpoint_run_id
+        )
         payload = load_checkpoint(checkpoint, trusted=True)
         _model_spec(config)
         _ensure_classification(config)
@@ -710,7 +715,7 @@ class TrainKitService:
             else:
                 adapter = self._adapter(config)
                 checkpoint_dir = self.manager.artifacts.artifact_path(
-                    experiment_id, f"checkpoints/resume-{run_id}"
+                    experiment_id, f"checkpoints/run-{run_id}"
                 )
                 engine = TrainingEngine(
                     config=config,
@@ -721,9 +726,8 @@ class TrainKitService:
                     listeners=[event_listener] if event_listener is not None else [],
                 )
                 training = engine.train(prepared.train_split, resume_payload=payload)
-            evaluation = self._evaluate(config, adapter, training, prepared)
-            if framework == "sklearn":
                 self.manager.record_training_result(experiment_id, training, run_id=run_id)
+            evaluation = self._evaluate(config, adapter, training, prepared)
             self.manager.record_evaluation(experiment_id, evaluation, run_id=run_id)
             self.manager.finish_run(run_id, experiment_id, "completed")
             return RunOutcome(
@@ -738,12 +742,15 @@ class TrainKitService:
         experiment_id: str,
         *,
         checkpoint_name: str | None = None,
+        checkpoint_run_id: str | None = None,
         metrics: Sequence[str] | None = None,
     ) -> RunOutcome:
         details = self.manager.history(experiment_id)
         config = self.load_config(details["config"])
         _ensure_classification(config)
-        _, checkpoint = self._checkpoint_path(experiment_id, checkpoint_name)
+        _, checkpoint = self._checkpoint_path(
+            experiment_id, checkpoint_name, run_id=checkpoint_run_id
+        )
         prepared = self._prepare_data(config, self._encoder_payload(experiment_id))
         run_id = self.manager.start_run(experiment_id)
         try:

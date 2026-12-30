@@ -19,7 +19,7 @@ unfinished. See [TEST_REPORT.md](TEST_REPORT.md) for commands and reproductions 
 | CNN service input | The record encoder emits flat vectors, while the CNN trainer expects shaped image tensors or a square flat width. | CNN through CLI/API record workflows can fail even though it is listed by `model list`. Provide an image pipeline or reject it explicitly. |
 | Device propagation | `TrainingConfig.device` is not copied by `TrainingEngineConfig.from_value`. | Python API users can silently train on CPU after requesting another device. |
 | Resume reproducibility | DataLoader generator state and early-stopping state are not restored. | Resumed PyTorch training is not equivalent to an uninterrupted run. |
-| Checkpoint history | Checkpoint names are unique per experiment rather than per run, and artifact copies can overwrite. | Historical checkpoints and selection metadata are lost across runs. |
+| Legacy checkpoint history | Migration preserves surviving associations. | Rows overwritten before migration cannot be reconstructed. |
 | Dataset reproducibility | Resume/evaluation reads the original source path, not the persisted dataset version. | Editing a source CSV changes later evaluation/resume inputs without a new experiment. |
 | LLM output directories | Adapter and checkpoint directories are shared across runs with the same configuration. | A second real run can fail with `llm_adapter_output_exists`; checkpoint rotation can affect another run. Namespace outputs per run. |
 | Version metadata | Reports query distribution `trainkit`, while the package is `eureka-trainkit`. | Reproducibility reports can contain `unknown` instead of the actual version. |

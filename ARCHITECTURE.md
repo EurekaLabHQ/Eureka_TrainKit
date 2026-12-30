@@ -163,3 +163,9 @@ artifacts/ → model checkpoints, dataset versions, logs, reports (filesystem)
 See [SPECIFICATION.md](SPECIFICATION.md#storage-schema) for the full table
 definitions. Metadata lives in `<workspace>/trainkit.db`; artifacts live in
 `<workspace>/artifacts/<experiment_id>/`.
+
+Training writes to `checkpoints/run-<run_id>/`. The manager copies external
+checkpoints into the same namespace and registers each training result before
+evaluation. SQLite upgrades the legacy experiment/name key in a transaction,
+preserving surviving rows and paths. Overwritten historical rows cannot be
+recovered. Evaluation and sklearn restore only consume an existing checkpoint.

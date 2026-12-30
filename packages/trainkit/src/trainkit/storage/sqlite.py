@@ -82,7 +82,9 @@ CREATE TABLE IF NOT EXISTS experiment_datasets (
 );
 
 CREATE INDEX IF NOT EXISTS idx_datasets_experiment ON experiment_datasets(experiment_id);
+"""
 
+_CHECKPOINT_TABLE = """
 CREATE TABLE IF NOT EXISTS experiment_checkpoints (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     experiment_id TEXT NOT NULL,
@@ -95,10 +97,8 @@ CREATE TABLE IF NOT EXISTS experiment_checkpoints (
     created_at    TEXT NOT NULL,
     FOREIGN KEY (experiment_id) REFERENCES experiments(id),
     FOREIGN KEY (run_id) REFERENCES runs(id),
-    UNIQUE (experiment_id, name)
+    UNIQUE (experiment_id, run_id, name)
 );
-
-CREATE INDEX IF NOT EXISTS idx_checkpoints_experiment ON experiment_checkpoints(experiment_id);
 """
 
 
@@ -141,6 +141,31 @@ class SQLiteStorage:
         # earlier experiment/run-only schema without destroying their rows.
         with self._connection() as conn:
             conn.executescript(_SCHEMA)
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(_CHECKPOINT_TABLE)
+            # SQLite cannot drop a UNIQUE constraint in place. Detect the old
+            # key under the write lock so concurrent openers migrate only once.
+            keys = [
+                [
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT name FROM pragma_index_info(?) ORDER BY seqno", (index["name"],)
+                    )
+                ]
+                for index in conn.execute("PRAGMA index_list(experiment_checkpoints)")
+                if index["unique"] and not index["partial"]
+            ]
+            if ["experiment_id", "name"] in keys:
+                conn.execute("ALTER TABLE experiment_checkpoints RENAME TO old_checkpoints")
+                conn.execute(_CHECKPOINT_TABLE)
+                conn.execute("""INSERT INTO experiment_checkpoints
+                    (id, experiment_id, run_id, name, path, epoch, step, metadata_json, created_at)
+                    SELECT id, experiment_id, run_id, name, path, epoch, step, metadata_json, created_at
+                    FROM old_checkpoints""")
+                conn.execute("DROP TABLE old_checkpoints")
+            # NULLs are distinct in SQLite. Keep legacy runless associations idempotent.
+            conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_checkpoints_runless
+                            ON experiment_checkpoints(experiment_id, name) WHERE run_id IS NULL""")
 
     # -- health -------------------------------------------------------
 
@@ -501,8 +526,7 @@ class SQLiteStorage:
                 """INSERT INTO experiment_checkpoints
                    (experiment_id, run_id, name, path, epoch, step, metadata_json, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT (experiment_id, name) DO UPDATE SET
-                       run_id = excluded.run_id,
+                   ON CONFLICT DO UPDATE SET
                        path = excluded.path,
                        epoch = COALESCE(excluded.epoch, experiment_checkpoints.epoch),
                        step = COALESCE(excluded.step, experiment_checkpoints.step),
@@ -520,8 +544,8 @@ class SQLiteStorage:
             )
             row = conn.execute(
                 """SELECT * FROM experiment_checkpoints
-                   WHERE experiment_id = ? AND name = ?""",
-                (experiment_id, name),
+                   WHERE experiment_id = ? AND run_id IS ? AND name = ?""",
+                (experiment_id, run_id, name),
             ).fetchone()
         return self._row_to_checkpoint(row)
 
@@ -529,7 +553,7 @@ class SQLiteStorage:
         with self._connection() as conn:
             rows = conn.execute(
                 """SELECT * FROM experiment_checkpoints
-                   WHERE experiment_id = ? ORDER BY name""",
+                   WHERE experiment_id = ? ORDER BY created_at, id""",
                 (experiment_id,),
             ).fetchall()
         return [self._row_to_checkpoint(row) for row in rows]

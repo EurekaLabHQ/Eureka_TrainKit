@@ -411,8 +411,13 @@ class ExperimentManager:
             raise ValueError("Checkpoint name is required")
         source = Path(path)
         stored_path = self._stored_artifact_path(experiment_id, source) if copy else None
-        if copy and stored_path is None:
-            stored_path = self._copy_artifact(experiment_id, source, self._safe_name(name))
+        directory = f"checkpoints/run-{run_id}" if run_id is not None else "checkpoints/unassigned"
+        if copy and (stored_path is None or not stored_path.startswith(f"{directory}/")):
+            if stored_path is not None:
+                source = self.artifacts.artifact_path(str(experiment_id), stored_path)
+            stored_path = self._copy_artifact(
+                experiment_id, source, f"{directory}/{self._safe_name(name)}"
+            )
         elif not copy:
             stored_path = str(path)
         if stored_path is None:

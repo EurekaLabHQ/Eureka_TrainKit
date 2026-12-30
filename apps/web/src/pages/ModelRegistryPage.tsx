@@ -17,7 +17,7 @@ import {
 } from '../components/ui';
 
 function entryKey(entry: RegistryEntry): string {
-  return `${entry.experiment_id}:${entry.checkpoint}`;
+  return `${entry.experiment_id}:${entry.path}`;
 }
 
 export default function ModelRegistryPage() {
@@ -34,7 +34,7 @@ export default function ModelRegistryPage() {
     setActionError(null);
     setOutput(null);
     try {
-      const result = await api.exportModel(selected.experiment_id, selected.checkpoint);
+      const result = await api.exportModel(selected.experiment_id, selected.path);
       setOutput(result.output);
     } catch (reason) {
       setActionError(errorMessage(reason));
@@ -119,7 +119,7 @@ export default function ModelRegistryPage() {
                           {entry.framework ?? 'framework unknown'}
                         </p>
                       </td>
-                      <td className="py-3 font-mono text-xs text-slate-300">{entry.checkpoint}</td>
+                      <td className="py-3 font-mono text-xs text-slate-300">{entry.path}</td>
                       <td className="py-3 text-slate-400">
                         {entry.epoch ?? '-'} / {entry.step ?? '-'}
                       </td>
