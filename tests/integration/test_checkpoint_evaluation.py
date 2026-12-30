@@ -7,7 +7,7 @@ import pytest
 from trainkit.core.config import CoreConfig, ModelConfig
 from trainkit.core.interfaces import DatasetSplit, TrainingResult
 from trainkit.evaluation import EvalLabBackend
-from trainkit.experiments.service import TrainKitService
+from trainkit.experiments.service import RunOutcome, TrainKitService
 from trainkit.models import PyTorchModelAdapter
 from trainkit.training import TrainingEngine
 from trainkit.training.checkpoints import load_checkpoint
@@ -49,6 +49,91 @@ def test_mlp_evaluation_after_restart(tmp_path: Path) -> None:
     assert restored.evaluation.metrics == trained.evaluation.metrics
     for name, value in trained.training.model.state_dict().items():
         torch.testing.assert_close(restored.training.model.state_dict()[name], value)
+
+
+def _final_checkpoint(service: TrainKitService, run: RunOutcome) -> tuple[dict, Path]:
+    manager = service.manager
+    (row,) = [
+        item
+        for item in manager.get_checkpoints(run.experiment_id)
+        if item["run_id"] == run.run_id and item["name"] == "final.pt"
+    ]
+    return row, manager.artifacts.artifact_path(run.experiment_id, row["path"])
+
+
+def test_persisted_pytorch_resume_matches_continuous_training(tmp_path: Path) -> None:
+    torch = pytest.importorskip("torch")
+    config = _config("mlp", {"hidden_dims": [5], "dropout": 0.25})
+    config.training.hyperparameters.update(
+        optimizer="adam", scheduler="step", scheduler_params={"gamma": 0.8}
+    )
+    config.training.epochs = 4
+    continuous = TrainKitService(tmp_path / "continuous")
+    full = continuous.start(config)
+
+    workspace = tmp_path / "split"
+    config.training.epochs = 2
+    first = TrainKitService(workspace).start(config)
+    restarted = TrainKitService(workspace)
+    source, source_path = _final_checkpoint(restarted, first)
+    resumed = restarted.resume(
+        first.experiment_id, checkpoint_name="final.pt", checkpoint_run_id=first.run_id
+    )
+    assert resumed.resumed_from == str(source_path)
+    assert resumed.run_id != first.run_id
+    assert (source["epoch"], source["step"]) == (2, 8)
+    assert (resumed.training.epochs, resumed.training.steps) == (4, 16)
+    assert resumed.training.metadata["resume_mode"] == "epoch_boundary"
+    assert resumed.training.metadata["resumed_from_epoch"] == source["epoch"]
+    assert resumed.training.metadata["resumed_from_step"] == source["step"]
+
+    history = first.training.history + resumed.training.history
+    for actual, expected in zip(history, full.training.history, strict=True):
+        assert actual == pytest.approx(expected, rel=1e-6, abs=1e-7)
+    assert resumed.evaluation.metrics == pytest.approx(full.evaluation.metrics)
+    torch.testing.assert_close(
+        resumed.training.model.state_dict(), full.training.model.state_dict(), rtol=1e-6, atol=1e-7
+    )
+
+    # Reopen the workspace again to verify the recorded inputs and the new artifact.
+    persisted = TrainKitService(workspace)
+    manager = persisted.manager
+    (dataset,) = manager.get_datasets(first.experiment_id)
+    (reference_dataset,) = continuous.manager.get_datasets(full.experiment_id)
+    split_checksum = dataset["metadata"]["split"]["split_checksum"]
+    assert split_checksum == reference_dataset["metadata"]["split"]["split_checksum"]
+    for run in (first, resumed):
+        record = manager.get_run(run.run_id)
+        assert record["status"] == "completed"
+        assert record["dataset_id"] == dataset["id"]
+        assert record["dataset_version"] == dataset["version"]
+        assert manager.get_metrics(run.experiment_id, run_id=run.run_id) == pytest.approx(
+            run.metrics
+        )
+    assert manager.get_run(resumed.run_id)["source_checkpoint_id"] == source["id"]
+
+    final, path = _final_checkpoint(persisted, resumed)
+    assert (final["epoch"], final["step"]) == (4, 16)
+    assert path != source_path
+    # Only load checkpoints created by this test in its temporary workspace.
+    actual = load_checkpoint(path, trusted=True)
+    expected = load_checkpoint(_final_checkpoint(continuous, full)[1], trusted=True)
+    assert (actual["epoch"], actual["step"]) == (expected["epoch"], expected["step"]) == (4, 16)
+    assert expected["optimizer_state_dict"]["state"] and expected["scheduler_state_dict"]
+    for key in ("model_state_dict", "optimizer_state_dict", "scheduler_state_dict"):
+        torch.testing.assert_close(actual[key], expected[key], rtol=1e-6, atol=1e-7)
+
+
+def test_persisted_pytorch_resume_rejects_missing_artifact(tmp_path: Path) -> None:
+    pytest.importorskip("torch")
+    first = TrainKitService(tmp_path).start(_config("mlp", {"hidden_dims": [5]}))
+    restarted = TrainKitService(tmp_path)
+    _, path = _final_checkpoint(restarted, first)
+    path.unlink()
+
+    with pytest.raises(FileNotFoundError, match="Checkpoint artifact does not exist"):
+        restarted.resume(first.experiment_id, checkpoint_name="final.pt")
+    assert [run["id"] for run in restarted.manager.list_runs(first.experiment_id)] == [first.run_id]
 
 
 def test_service_resume_keeps_best_weights_from_previous_run(tmp_path: Path) -> None:
