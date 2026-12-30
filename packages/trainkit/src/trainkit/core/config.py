@@ -194,13 +194,16 @@ class ExperimentConfig(_ConfigModel):
         return data
 
     @model_validator(mode="after")
-    def validate_dataset_path(self) -> "ExperimentConfig":
+    def validate_dataset_path(self, info: ValidationInfo) -> "ExperimentConfig":
         """Ensure a validated name and existing local dataset sources."""
         if self.name is None:
             if self.project is not None:
                 self.name = self.project.name
             else:
                 raise ValueError("name or project.name is required")
+        # Persisted runs resolve their inputs through the checkpoint's dataset binding.
+        if info.context and info.context.get("restore_dataset_snapshot"):
+            return self
         if self.dataset.source_type in ("csv", "json"):
             path = Path(self.dataset.source)
             if (

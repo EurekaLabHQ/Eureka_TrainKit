@@ -56,6 +56,7 @@ def test_migrate_legacy_checkpoints_and_isolate_run_copies(tmp_path: Path) -> No
     )
     with sqlite3.connect(tmp_path / "trainkit.db") as db:
         db.executescript("""
+            DROP TABLE run_inputs;
             DROP TABLE experiment_checkpoints;
             CREATE TABLE experiment_checkpoints (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
