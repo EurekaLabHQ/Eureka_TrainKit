@@ -86,6 +86,8 @@ class TrainingEngineConfig(BaseModel):
     def parse_early_stopping(cls, value: Any) -> Any:
         if isinstance(value, bool):
             return EarlyStoppingConfig(enabled=value) if value else None
+        if isinstance(value, Mapping):
+            return EarlyStoppingConfig.model_validate(value)
         return value
 
     @field_validator("early_stopping")

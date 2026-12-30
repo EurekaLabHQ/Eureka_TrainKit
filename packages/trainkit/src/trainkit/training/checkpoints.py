@@ -5,11 +5,14 @@ from __future__ import annotations
 import pickle
 import random
 import sys
+import warnings
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
+from .callbacks import EarlyStopping
+from .config import TrainingEngineConfig
 from .errors import CheckpointError
 
 
@@ -84,6 +87,8 @@ class CheckpointManager:
         step: int,
         optimizer: Any = None,
         scheduler: Any = None,
+        loader_generator: Any = None,
+        early_stopping: EarlyStopping | None = None,
         metrics: Mapping[str, Any] | None = None,
         filename: str | None = None,
     ) -> Path:
@@ -91,6 +96,9 @@ class CheckpointManager:
         suffix = ".pt" if is_torch else ".pkl"
         path = self.directory / (filename or f"{self.prefix}_epoch_{epoch:04d}{suffix}")
         config_values = _config_dict(config)
+        if is_torch and early_stopping is not None:
+            # An engine-managed controller may have come from the callbacks list.
+            config_values["early_stopping"] = early_stopping.config.model_dump(mode="json")
         model_params = dict(config_values.get("model_params", {}))
         if is_torch:
             weights: Any = _torch_state(model)
@@ -115,7 +123,7 @@ class CheckpointManager:
             # the fitted estimator is the portable snapshot for this backend.
             weights = pickle.dumps(model)
         payload = {
-            "format_version": 1,
+            "format_version": 2 if is_torch else 1,
             "framework": framework,
             "model_type": model_type,
             "model_state_dict": weights,
@@ -132,7 +140,14 @@ class CheckpointManager:
             "in_channels": model_params.get("in_channels"),
             "metrics": _json_safe(dict(metrics or {})),
         }
-        if not is_torch:
+        if is_torch:
+            payload["checkpoint_kind"] = "inference" if loader_generator is None else "resume"
+            if loader_generator is not None:
+                payload["training_state"] = {
+                    "dataloader_generator_state": loader_generator.get_state(),
+                    "early_stopping": early_stopping.state_dict() if early_stopping else None,
+                }
+        else:
             payload["model"] = model
 
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -246,6 +261,67 @@ def restore_torch_checkpoint(
     return dict(payload)
 
 
+def restore_loader_state(
+    payload: Mapping[str, Any], generator: Any, config: TrainingEngineConfig
+) -> Mapping[str, Any] | None:
+    """Validate the epoch boundary and restore the generator before iteration."""
+    version = payload.get("format_version")
+    if version == 1:
+        warnings.warn(
+            "Legacy PyTorch checkpoint (v1): resume is approximate because loader and "
+            "early-stopping state were not saved.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return None
+    if version != 2:
+        raise CheckpointError(f"Unsupported PyTorch checkpoint version: {version}")
+    if payload.get("checkpoint_kind") == "inference":
+        raise CheckpointError(
+            "Inference-only checkpoint; resume from final.pt or an epoch checkpoint"
+        )
+    state = payload.get("training_state")
+    if payload.get("checkpoint_kind") != "resume" or not isinstance(state, Mapping):
+        raise CheckpointError("Missing PyTorch training state")
+    saved = payload.get("config")
+    if not isinstance(saved, Mapping):
+        raise CheckpointError("Missing PyTorch training configuration")
+    current = _config_dict(config)
+    for key in (
+        "batch_size",
+        "shuffle",
+        "optimizer",
+        "optimizer_params",
+        "learning_rate",
+        "weight_decay",
+        "scheduler",
+        "scheduler_params",
+        "loss",
+        "loss_params",
+        "model_params",
+    ):
+        if key not in saved or saved[key] != current[key]:
+            raise CheckpointError(f"Resume configuration differs from the checkpoint: {key}")
+    for key in ("epoch", "step", "optimizer_state_dict", "random_state"):
+        if payload.get(key) is None:
+            raise CheckpointError(f"Missing PyTorch resume state: {key}")
+    if (
+        str(config.scheduler).lower() not in {"none", "off"}
+        and payload.get("scheduler_state_dict") is None
+    ):
+        raise CheckpointError("Missing scheduler state")
+    rng = payload["random_state"]
+    if not isinstance(rng, Mapping) or any(rng.get(k) is None for k in ("python", "torch")):
+        raise CheckpointError("Incomplete random state")
+    if "early_stopping" not in state:
+        raise CheckpointError("Missing early-stopping state")
+    try:
+        generator.set_state(state["dataloader_generator_state"])
+    except (KeyError, TypeError, RuntimeError) as exc:
+        raise CheckpointError(f"Invalid DataLoader generator state: {exc}") from exc
+    return state
+
+
 def restore_sklearn_checkpoint(payload: Mapping[str, Any], *, trusted: bool = False) -> Any:
     """Restore a fitted scikit-learn estimator from its checkpoint payload."""
     if payload.get("model") is not None:
@@ -264,6 +340,7 @@ __all__ = [
     "CheckpointManager",
     "capture_random_state",
     "load_checkpoint",
+    "restore_loader_state",
     "restore_random_state",
     "restore_sklearn_checkpoint",
     "restore_torch_checkpoint",

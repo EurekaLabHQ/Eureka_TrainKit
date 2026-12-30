@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shlex
 from collections.abc import Iterator
 from dataclasses import replace
@@ -20,6 +21,15 @@ from .runner import CloudRunner
 from .sandcovery import SandcoveryRunner
 from .security import environment_secrets, redact_mapping, redact_text
 from .store import CloudJobStore
+
+
+def _checkpoint_priority(path: Path) -> tuple[int, int]:
+    """Prefer TrainKit training snapshots without deserializing downloaded files."""
+    name = path.name.lower()
+    if name in {"final.pt", "final.pkl"}:
+        return (2, 0)
+    match = re.fullmatch(r"checkpoint_epoch_(\d+)\.(?:pt|pkl)", name)
+    return (1, int(match[1])) if match else (0, 0)
 
 
 class CloudJobService:
@@ -220,33 +230,26 @@ class CloudJobService:
 
         original = self.store.get_job(job_id)
         status = self.store.get_status(job_id)
-        metadata_names = {
-            "artifacts.json",
-            "execution.log",
-            "failure.json",
-            "result.json",
-            "cloud_result.json",
-            "trainkit.db",
-        }
-        candidates = [
-            item
-            for item in status.artifacts
-            if item.get("local_path")
-            and Path(item["local_path"]).is_file()
-            and Path(item["local_path"]).name not in metadata_names
-        ]
-        checkpoint_candidates = [
-            item
-            for item in candidates
-            if "checkpoint" in str(item.get("remote_path", "")).lower()
-            or Path(item["local_path"]).suffix.lower()
-            in {".pt", ".pth", ".pkl", ".joblib", ".bin", ".safetensors"}
-        ]
         if checkpoint is None:
-            selected = checkpoint_candidates or candidates
-            if not selected:
+            candidates = []
+            for item in status.artifacts:
+                if not item.get("local_path"):
+                    continue
+                path = Path(item["local_path"])
+                if path.name.lower() == "best.pt" or not path.is_file():
+                    continue
+                if path.suffix.lower() in {
+                    ".pt",
+                    ".pth",
+                    ".pkl",
+                    ".joblib",
+                    ".bin",
+                    ".safetensors",
+                }:
+                    candidates.append(path)
+            if not candidates:
                 raise CloudArtifactError("no persisted checkpoint is available for resume")
-            checkpoint = Path(selected[-1]["local_path"])
+            checkpoint = max(reversed(candidates), key=_checkpoint_priority)
         checkpoint = Path(checkpoint)
         if not checkpoint.is_file():
             raise CloudArtifactError(f"checkpoint does not exist: {checkpoint}")

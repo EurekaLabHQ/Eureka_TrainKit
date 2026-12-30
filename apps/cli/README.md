@@ -113,9 +113,15 @@ Exit codes are:
 
 ## Resume semantics
 
-PyTorch resume restores model weights, optimizer and scheduler state, RNG state,
-epoch, and step through the core training engine, then runs the configured
-number of additional epochs. Native scikit-learn estimators do not support
+For PyTorch, resume from `final.pt` or a periodic epoch checkpoint. Version 2
+restores model, optimizer, scheduler, global RNGs, DataLoader generator, early
+stopping, epoch and step. The configured epoch count is an additional budget;
+a triggered early stop remains in effect. Use `--checkpoint best.pt` for
+evaluation or export only. CLI output and `--json` report the resume mode:
+`epoch_boundary` for version 2 or `legacy_approximate` with a warning for version 1.
+See [training](../../docs/training.md#resuming-pytorch-training) for limits.
+
+Native scikit-learn estimators do not support
 incremental fitting; `train resume` restores the estimator and performs a new
 persisted evaluation instead. This limitation is reported in terminal output
 and experiment metadata rather than presented as an incremental fit.
