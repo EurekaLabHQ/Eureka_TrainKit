@@ -373,8 +373,15 @@ class ExperimentManager:
         stored_path = self._safe_name(artifact_path) if artifact_path is not None else None
         source_string = str(source_path) if source_path is not None else None
         if source_path is not None:
+            if any(
+                d["name"] == name and d["version"] == version
+                for d in self.get_datasets(experiment_id)
+            ):
+                raise ValueError("Cannot replace an existing dataset version")
             if stored_path is None:
                 stored_path = f"datasets/{self._safe_name(name)}/{self._safe_name(version)}/{Path(source_path).name}"
+            if self.artifacts.artifact_path(str(experiment_id), stored_path).exists():
+                raise ValueError("Cannot replace an existing dataset artifact")
             stored_path = self._copy_artifact(experiment_id, source_path, stored_path)
         elif stored_path is not None:
             # Validate an already-stored artifact without modifying it.
@@ -411,8 +418,13 @@ class ExperimentManager:
             raise ValueError("Checkpoint name is required")
         source = Path(path)
         stored_path = self._stored_artifact_path(experiment_id, source) if copy else None
-        if copy and stored_path is None:
-            stored_path = self._copy_artifact(experiment_id, source, self._safe_name(name))
+        directory = f"checkpoints/run-{run_id}" if run_id is not None else "checkpoints/unassigned"
+        if copy and (stored_path is None or not stored_path.startswith(f"{directory}/")):
+            if stored_path is not None:
+                source = self.artifacts.artifact_path(str(experiment_id), stored_path)
+            stored_path = self._copy_artifact(
+                experiment_id, source, f"{directory}/{self._safe_name(name)}"
+            )
         elif not copy:
             stored_path = str(path)
         if stored_path is None:

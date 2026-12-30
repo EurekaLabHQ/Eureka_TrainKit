@@ -163,3 +163,23 @@ artifacts/ → model checkpoints, dataset versions, logs, reports (filesystem)
 See [SPECIFICATION.md](SPECIFICATION.md#storage-schema) for the full table
 definitions. Metadata lives in `<workspace>/trainkit.db`; artifacts live in
 `<workspace>/artifacts/<experiment_id>/`.
+
+Training writes to `checkpoints/run-<run_id>/`. The manager copies external
+checkpoints into the same namespace and registers each training result before
+evaluation. SQLite upgrades the legacy experiment/name key in a transaction,
+preserving surviving rows and paths. Overwritten historical rows cannot be
+recovered. Evaluation and sklearn restore only consume an existing checkpoint.
+
+For local record-based classifiers, `TrainKitService.start()` stages file inputs
+once so the source hash and parser see the same bytes. Inline records enter the
+same split and encoding pipeline. `DatasetBuilder` produces one version; the
+experiment stores its ordered records in `datasets/<version>/splits.json` and
+its fitted encoder, column choices, source and content checksums, split checksum,
+ratios, seed, counts and timestamp in `manifest.json`. SQLite stores the manifest
+SHA-256. The version directory is created exclusively before registration.
+
+`run_inputs` links each local classifier run to a dataset association and, for
+evaluation or resume, the selected input checkpoint. The checkpoint's owning run
+determines which version to load. The service verifies the manifest and ordered
+splits before encoding them. It never consults the original source on restore.
+Keep the workspace private: checksums detect corruption assuming trusted metadata.

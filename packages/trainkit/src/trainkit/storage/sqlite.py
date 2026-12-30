@@ -82,7 +82,9 @@ CREATE TABLE IF NOT EXISTS experiment_datasets (
 );
 
 CREATE INDEX IF NOT EXISTS idx_datasets_experiment ON experiment_datasets(experiment_id);
+"""
 
+_CHECKPOINT_TABLE = """
 CREATE TABLE IF NOT EXISTS experiment_checkpoints (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     experiment_id TEXT NOT NULL,
@@ -95,15 +97,19 @@ CREATE TABLE IF NOT EXISTS experiment_checkpoints (
     created_at    TEXT NOT NULL,
     FOREIGN KEY (experiment_id) REFERENCES experiments(id),
     FOREIGN KEY (run_id) REFERENCES runs(id),
-    UNIQUE (experiment_id, name)
+    UNIQUE (experiment_id, run_id, name)
 );
-
-CREATE INDEX IF NOT EXISTS idx_checkpoints_experiment ON experiment_checkpoints(experiment_id);
 """
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+_RUN_QUERY = """SELECT runs.*, inputs.dataset_id, datasets.version AS dataset_version,
+                       inputs.checkpoint_id AS source_checkpoint_id
+                FROM runs LEFT JOIN run_inputs AS inputs ON inputs.run_id = runs.id
+                LEFT JOIN experiment_datasets AS datasets ON datasets.id = inputs.dataset_id"""
 
 
 def _dumps(value: Any) -> str:
@@ -141,6 +147,43 @@ class SQLiteStorage:
         # earlier experiment/run-only schema without destroying their rows.
         with self._connection() as conn:
             conn.executescript(_SCHEMA)
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(_CHECKPOINT_TABLE)
+            # SQLite cannot drop a UNIQUE constraint in place. Detect the old
+            # key under the write lock so concurrent openers migrate only once.
+            keys = [
+                [
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT name FROM pragma_index_info(?) ORDER BY seqno", (index["name"],)
+                    )
+                ]
+                for index in conn.execute("PRAGMA index_list(experiment_checkpoints)")
+                if index["unique"] and not index["partial"]
+            ]
+            if ["experiment_id", "name"] in keys:
+                conn.execute("ALTER TABLE experiment_checkpoints RENAME TO old_checkpoints")
+                conn.execute(_CHECKPOINT_TABLE)
+                conn.execute("""INSERT INTO experiment_checkpoints
+                    (id, experiment_id, run_id, name, path, epoch, step, metadata_json, created_at)
+                    SELECT id, experiment_id, run_id, name, path, epoch, step, metadata_json, created_at
+                    FROM old_checkpoints""")
+                conn.execute("DROP TABLE old_checkpoints")
+            # NULLs are distinct in SQLite. Keep legacy runless associations idempotent.
+            conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_checkpoints_runless
+                            ON experiment_checkpoints(experiment_id, name) WHERE run_id IS NULL""")
+            if not conn.execute("PRAGMA table_info(run_inputs)").fetchone():
+                conn.execute("""CREATE TABLE run_inputs (
+                    run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+                    dataset_id INTEGER NOT NULL REFERENCES experiment_datasets(id),
+                    checkpoint_id INTEGER REFERENCES experiment_checkpoints(id)
+                )""")
+                # Older service runs shared one dataset. Never infer a choice
+                # between multiple versions, or retry this inference on reopen.
+                conn.execute("""INSERT INTO run_inputs (run_id, dataset_id)
+                    SELECT runs.id, MIN(d.id) FROM runs
+                    JOIN experiment_datasets d ON d.experiment_id = runs.experiment_id
+                    GROUP BY runs.id HAVING COUNT(*) = 1""")
 
     # -- health -------------------------------------------------------
 
@@ -214,6 +257,10 @@ class SQLiteStorage:
         # Explicit child deletes also work with databases created before the
         # association tables had ON DELETE CASCADE.
         with self._connection() as conn:
+            conn.execute(
+                "DELETE FROM run_inputs WHERE run_id IN (SELECT id FROM runs WHERE experiment_id = ?)",
+                (experiment_id,),
+            )
             for table in (
                 "experiment_metrics",
                 "experiment_logs",
@@ -248,6 +295,28 @@ class SQLiteStorage:
                 (run_id, experiment_id, _now()),
             )
 
+    def bind_run_inputs(
+        self, run_id: str, dataset_id: int, checkpoint_id: int | None = None
+    ) -> None:
+        """Bind a run once, requiring the selected checkpoint's original dataset."""
+        with self._connection() as conn:
+            result = conn.execute(
+                """INSERT INTO run_inputs (run_id, dataset_id, checkpoint_id)
+                SELECT r.id, d.id, ? FROM runs r
+                JOIN experiment_datasets d ON d.experiment_id = r.experiment_id
+                WHERE r.id = ? AND d.id = ? AND (? IS NULL OR EXISTS (
+                    SELECT 1 FROM experiment_checkpoints c
+                    JOIN run_inputs original ON original.run_id = c.run_id
+                    WHERE c.id = ? AND c.experiment_id = r.experiment_id
+                      AND original.dataset_id = d.id
+                ))""",
+                (checkpoint_id, run_id, dataset_id, checkpoint_id, checkpoint_id),
+            )
+            if result.rowcount != 1:
+                raise ValueError(
+                    "Run, dataset and checkpoint must belong to the same experiment and version"
+                )
+
     def finish_run(
         self,
         run_id: str,
@@ -279,6 +348,9 @@ class SQLiteStorage:
     def _row_to_run(row: sqlite3.Row) -> dict[str, Any]:
         return {
             "id": row["id"],
+            "dataset_id": row["dataset_id"],
+            "dataset_version": row["dataset_version"],
+            "source_checkpoint_id": row["source_checkpoint_id"],
             "experiment_id": row["experiment_id"],
             "status": row["status"],
             "metrics": json.loads(row["metrics_json"]),
@@ -289,13 +361,13 @@ class SQLiteStorage:
 
     def get_run(self, run_id: str) -> dict[str, Any] | None:
         with self._connection() as conn:
-            row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+            row = conn.execute(_RUN_QUERY + " WHERE runs.id = ?", (run_id,)).fetchone()
         return self._row_to_run(row) if row is not None else None
 
     def list_runs(self, experiment_id: str) -> list[dict[str, Any]]:
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT * FROM runs WHERE experiment_id = ? ORDER BY started_at DESC",
+                _RUN_QUERY + " WHERE runs.experiment_id = ? ORDER BY started_at DESC",
                 (experiment_id,),
             ).fetchall()
         return [self._row_to_run(row) for row in rows]
@@ -433,14 +505,15 @@ class SQLiteStorage:
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         with self._connection() as conn:
-            conn.execute(
+            result = conn.execute(
                 """INSERT INTO experiment_datasets
                    (experiment_id, name, version, source_path, artifact_path, metadata_json, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT (experiment_id, name, version) DO UPDATE SET
                        source_path = excluded.source_path,
                        artifact_path = excluded.artifact_path,
-                       metadata_json = excluded.metadata_json""",
+                       metadata_json = excluded.metadata_json
+                   WHERE NOT EXISTS (SELECT 1 FROM run_inputs WHERE dataset_id = experiment_datasets.id)""",
                 (
                     experiment_id,
                     name,
@@ -451,6 +524,8 @@ class SQLiteStorage:
                     _now(),
                 ),
             )
+            if result.rowcount != 1:
+                raise ValueError("Cannot replace a dataset version used by a run")
             row = conn.execute(
                 """SELECT * FROM experiment_datasets
                    WHERE experiment_id = ? AND name = ? AND version = ?""",
@@ -501,8 +576,7 @@ class SQLiteStorage:
                 """INSERT INTO experiment_checkpoints
                    (experiment_id, run_id, name, path, epoch, step, metadata_json, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT (experiment_id, name) DO UPDATE SET
-                       run_id = excluded.run_id,
+                   ON CONFLICT DO UPDATE SET
                        path = excluded.path,
                        epoch = COALESCE(excluded.epoch, experiment_checkpoints.epoch),
                        step = COALESCE(excluded.step, experiment_checkpoints.step),
@@ -520,8 +594,8 @@ class SQLiteStorage:
             )
             row = conn.execute(
                 """SELECT * FROM experiment_checkpoints
-                   WHERE experiment_id = ? AND name = ?""",
-                (experiment_id, name),
+                   WHERE experiment_id = ? AND run_id IS ? AND name = ?""",
+                (experiment_id, run_id, name),
             ).fetchone()
         return self._row_to_checkpoint(row)
 
@@ -529,7 +603,7 @@ class SQLiteStorage:
         with self._connection() as conn:
             rows = conn.execute(
                 """SELECT * FROM experiment_checkpoints
-                   WHERE experiment_id = ? ORDER BY name""",
+                   WHERE experiment_id = ? ORDER BY created_at, id""",
                 (experiment_id,),
             ).fetchall()
         return [self._row_to_checkpoint(row) for row in rows]

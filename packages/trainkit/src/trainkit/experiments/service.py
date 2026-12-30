@@ -12,6 +12,7 @@ import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import yaml
@@ -32,8 +33,8 @@ from ..core.interfaces import (
     TrainingResult,
 )
 from ..data.builder import DatasetBuilder, DatasetBuildResult, SplitRatios
-from ..data.errors import DataValidationError
-from ..data.formats import format_from_extension, read_dataset
+from ..data.errors import DataSafetyError, DataValidationError
+from ..data.formats import format_from_extension, read_dataset, sha256_file
 from ..data.hub import DataHub
 from ..data.models import DataFormat, DataLimits, DatasetData
 from ..evaluation import EvalLabBackend
@@ -47,6 +48,7 @@ from ..training.checkpoints import (
     restore_torch_checkpoint,
 )
 from .manager import ExperimentManager
+from .snapshots import load_snapshot, save_snapshot
 
 EventListener = Callable[[TrainingEvent], None]
 RunListener = Callable[[str, str], None]
@@ -76,8 +78,7 @@ class _PreparedData:
     train_split: DatasetSplit
     evaluation_split: DatasetSplit
     encoder: _RecordEncoder
-    source_path: Path | None
-    build: DatasetBuildResult
+    dataset_id: int
 
 
 def _label_key(value: Any) -> tuple[str, str]:
@@ -452,7 +453,9 @@ class TrainKitService:
             )
         return data, path
 
-    def _config_records(self, config: CoreConfig) -> tuple[list[Mapping[str, Any]], Path | None]:
+    def _config_records(
+        self, config: CoreConfig
+    ) -> tuple[list[Mapping[str, Any]], Path | None, str | None]:
         if config.dataset.source_type == "hf":
             raise AdapterError(
                 "Hugging Face sources are not supported by the local CLI runner; "
@@ -463,19 +466,24 @@ class TrainKitService:
         if config.dataset.source_type == "memory":
             options = config.dataset.options
             records = options.get("records", options.get("data"))
-            if records is None:
-                candidate = self._resolve_source(config)
-                if candidate.is_file():
-                    data, _ = self._read_source(candidate)
-                    return list(data.records), candidate
-                raise DataValidationError(
-                    "Memory datasets require dataset.options.records or a local source file"
-                )
-            if not isinstance(records, Sequence) or isinstance(records, (str, bytes)):
-                raise DataValidationError("dataset.options.records must be a sequence")
-            return list(records), None
-        data, path = self._read_source(self._resolve_source(config))
-        return list(data.records), path
+            if records is not None:
+                if not isinstance(records, Sequence) or isinstance(records, (str, bytes)):
+                    raise DataValidationError("dataset.options.records must be a sequence")
+                return list(records), None, None
+        path = self._resolve_source(config)
+        if not path.is_file():
+            raise DataValidationError(f"Data file does not exist: {path}")
+        # Parse and hash the same bytes even if the source changes during import.
+        with TemporaryDirectory(dir=self.workspace) as directory:
+            staged = Path(directory) / path.name
+            limit = DataLimits().max_file_size_bytes
+            with path.open("rb") as stream, staged.open("xb") as output:
+                while chunk := stream.read(1024 * 1024):
+                    if output.tell() + len(chunk) > limit:
+                        raise DataSafetyError(f"File exceeds the size limit: {path}")
+                    output.write(chunk)
+            data, _ = self._read_source(staged)
+            return list(data.records), path, sha256_file(staged)
 
     @staticmethod
     def _target_column(config: CoreConfig, records: Sequence[Mapping[str, Any]]) -> str:
@@ -518,48 +526,101 @@ class TrainKitService:
             persist=False,
         )
 
-    def _prepare_data(
-        self, config: CoreConfig, encoder_payload: Mapping[str, Any] | None = None
-    ) -> _PreparedData:
-        records, source_path = self._config_records(config)
+    def _prepare_data(self, experiment_id: str, config: CoreConfig) -> _PreparedData:
+        records, source_path, checksum = self._config_records(config)
         build = self._split_records(config, records)
-        target = self._target_column(config, records)
-        if encoder_payload is None:
-            encoder = _RecordEncoder.fit(
-                build.train,
-                target_column=target,
-                feature_columns=config.dataset.feature_columns,
-            )
-        else:
-            encoder = _RecordEncoder.from_dict(encoder_payload)
-        train_x, train_y = encoder.transform(build.train, encode_labels=True)
-        test_x, test_y = encoder.transform(build.test, encode_labels=True)
-        eval_x, eval_y = encoder.transform(build.test, encode_labels=False)
-        metadata = {"encoder": encoder.to_dict(), "split": build.metadata}
+        encoder = _RecordEncoder.fit(
+            build.train,
+            target_column=self._target_column(config, records),
+            feature_columns=config.dataset.feature_columns,
+        )
+        dataset_id = save_snapshot(
+            self.manager,
+            experiment_id,
+            config.dataset.name,
+            build,
+            encoder.to_dict(),
+            source_path,
+            checksum,
+        )
+        return self._encode(dataset_id, encoder, build.train, build.test, build.metadata)
+
+    @staticmethod
+    def _encode(
+        dataset_id: int,
+        encoder: _RecordEncoder,
+        train: list[Any],
+        test: list[Any],
+        split: dict[str, Any],
+    ) -> _PreparedData:
+        train_x, train_y = encoder.transform(train, encode_labels=True)
+        test_x, test_y = encoder.transform(test, encode_labels=True)
+        eval_x, eval_y = encoder.transform(test, encode_labels=False)
+        metadata = {"encoder": encoder.to_dict(), "split": split}
         train_split = DatasetSplit(
             train=(train_x, train_y), test=(test_x, test_y), metadata=metadata
         )
         evaluation_split = DatasetSplit(
             train=(train_x, train_y), test=(eval_x, eval_y), metadata=metadata
         )
-        return _PreparedData(train_split, evaluation_split, encoder, source_path, build)
+        return _PreparedData(train_split, evaluation_split, encoder, dataset_id)
 
-    def _associate_dataset(
-        self, experiment_id: str, config: CoreConfig, prepared: _PreparedData
-    ) -> None:
-        self.manager.associate_dataset(
-            experiment_id,
-            config.dataset.name,
-            prepared.build.version_id,
-            source_path=prepared.source_path,
-            metadata={
-                "records": len(prepared.build.train)
-                + len(prepared.build.validation)
-                + len(prepared.build.test),
-                "target_column": prepared.encoder.target_column,
-                "encoder": prepared.encoder.to_dict(),
-                "split": prepared.build.metadata,
-            },
+    @staticmethod
+    def _saved_config(details: dict[str, Any]) -> CoreConfig:
+        try:
+            return CoreConfig.model_validate(
+                details["config"], context={"restore_dataset_snapshot": True}
+            )
+        except ValidationError as exc:
+            raise ConfigError(
+                "Invalid saved experiment configuration", errors=exc.errors()
+            ) from exc
+
+    def _checkpoint_data(
+        self, details: dict[str, Any], config: CoreConfig, checkpoint: dict[str, Any]
+    ) -> _PreparedData:
+        owner = next((r for r in details["runs"] if r["id"] == checkpoint["run_id"]), None)
+        dataset = next(
+            (d for d in details["datasets"] if owner and d["id"] == owner["dataset_id"]), None
+        )
+        if dataset is None:
+            raise DataValidationError("Checkpoint has no unambiguous dataset version")
+        metadata = dataset["metadata"]
+        if "manifest_sha256" in metadata:
+            manifest, splits = load_snapshot(self.manager, dataset)
+            return self._encode(
+                dataset["id"],
+                _RecordEncoder.from_dict(manifest["encoder"]),
+                splits["train"],
+                splits["test"],
+                manifest["split"],
+            )
+
+        # Legacy experiments saved a raw copy or inline records, the fitted
+        # encoder and an ordered split checksum. Never reopen the source path.
+        expected = metadata.get("split", {}).get("split_checksum")
+        if not expected or not metadata.get("encoder"):
+            raise DataValidationError("Missing legacy dataset checksum or encoder")
+        artifact = dataset["artifact_path"]
+        if artifact:
+            path = self.manager.artifacts.artifact_path(details["id"], artifact)
+            records = self._read_source(path)[0].records
+        elif config.dataset.source_type == "memory":
+            options = config.dataset.options
+            records = options.get("records", options.get("data"))
+        else:
+            records = None
+        if not records:
+            raise DataValidationError("Missing legacy dataset copy or inline records")
+        build = self._split_records(config, records)
+        if build.version.split_checksum != expected:
+            raise DataValidationError("Legacy dataset split checksum mismatch")
+        return self._encode(
+            dataset["id"],
+            _RecordEncoder.from_dict(metadata["encoder"]),
+            build.train,
+            build.test,
+            metadata["split"],
         )
 
     def _hardware(self, config: CoreConfig) -> Any:
@@ -589,9 +650,11 @@ class TrainKitService:
         )
 
     def _checkpoint_path(
-        self, experiment_id: str, name: str | None = None
+        self, experiment_id: str, name: str | None = None, *, run_id: str | None = None
     ) -> tuple[dict[str, Any], Path]:
         checkpoints = self.manager.get_checkpoints(experiment_id)
+        if run_id is not None:
+            checkpoints = [item for item in checkpoints if item["run_id"] == run_id]
         if name is not None:
             checkpoints = [
                 item for item in checkpoints if item["name"] == name or item["path"] == name
@@ -599,7 +662,7 @@ class TrainKitService:
         if not checkpoints:
             suffix = f" named {name!r}" if name else ""
             raise KeyError(f"No checkpoint found for experiment {experiment_id}{suffix}")
-        selected = max(checkpoints, key=lambda item: item["created_at"])
+        selected = max(checkpoints, key=lambda item: (item["created_at"], item.get("id", 0)))
         # Only the local workspace owner is trusted to write these artifacts.
         root = self.manager.artifacts.root.resolve() / experiment_id / "checkpoints"
         relative = Path(selected["path"])
@@ -611,12 +674,6 @@ class TrainKitService:
         if not path.is_file():
             raise FileNotFoundError(f"Checkpoint artifact does not exist: {path}")
         return selected, path
-
-    def _encoder_payload(self, experiment_id: str) -> Mapping[str, Any] | None:
-        datasets = self.manager.get_datasets(experiment_id)
-        if not datasets:
-            return None
-        return datasets[-1].get("metadata", {}).get("encoder")
 
     def start(
         self,
@@ -633,8 +690,8 @@ class TrainKitService:
         if run_listener is not None:
             run_listener(experiment_id, run_id)
         try:
-            prepared = self._prepare_data(config)
-            self._associate_dataset(experiment_id, config, prepared)
+            prepared = self._prepare_data(experiment_id, config)
+            self.manager.metadata.bind_run_inputs(run_id, prepared.dataset_id)
             hardware = self._hardware(config)
             adapter = self._adapter(config)
             checkpoint_dir = self.manager.artifacts.artifact_path(
@@ -649,8 +706,8 @@ class TrainKitService:
                 listeners=[event_listener] if event_listener is not None else [],
             )
             training = engine.train(prepared.train_split)
-            evaluation = self._evaluate(config, adapter, training, prepared)
             self.manager.record_training_result(experiment_id, training, run_id=run_id)
+            evaluation = self._evaluate(config, adapter, training, prepared)
             self.manager.record_evaluation(experiment_id, evaluation, run_id=run_id)
             self.manager.finish_run(run_id, experiment_id, "completed")
             return RunOutcome(experiment_id, run_id, training, evaluation)
@@ -684,18 +741,22 @@ class TrainKitService:
         experiment_id: str,
         *,
         checkpoint_name: str | None = None,
+        checkpoint_run_id: str | None = None,
         event_listener: EventListener | None = None,
     ) -> RunOutcome:
         details = self.manager.history(experiment_id)
-        config = self.load_config(details["config"])
-        _, checkpoint = self._checkpoint_path(experiment_id, checkpoint_name)
+        config = self._saved_config(details)
+        selected, checkpoint = self._checkpoint_path(
+            experiment_id, checkpoint_name, run_id=checkpoint_run_id
+        )
+        prepared = self._checkpoint_data(details, config, selected)
         payload = load_checkpoint(checkpoint, trusted=True)
         _model_spec(config)
         _ensure_classification(config)
         framework = payload.get("framework") or _model_spec(config)[1]
-        prepared = self._prepare_data(config, self._encoder_payload(experiment_id))
         run_id = self.manager.start_run(experiment_id)
         try:
+            self.manager.metadata.bind_run_inputs(run_id, prepared.dataset_id, selected["id"])
             hardware = self._hardware(config)
             if framework == "sklearn":
                 adapter, model, _ = self._restore_for_evaluation(config, payload)
@@ -710,7 +771,7 @@ class TrainKitService:
             else:
                 adapter = self._adapter(config)
                 checkpoint_dir = self.manager.artifacts.artifact_path(
-                    experiment_id, f"checkpoints/resume-{run_id}"
+                    experiment_id, f"checkpoints/run-{run_id}"
                 )
                 engine = TrainingEngine(
                     config=config,
@@ -721,9 +782,8 @@ class TrainKitService:
                     listeners=[event_listener] if event_listener is not None else [],
                 )
                 training = engine.train(prepared.train_split, resume_payload=payload)
-            evaluation = self._evaluate(config, adapter, training, prepared)
-            if framework == "sklearn":
                 self.manager.record_training_result(experiment_id, training, run_id=run_id)
+            evaluation = self._evaluate(config, adapter, training, prepared)
             self.manager.record_evaluation(experiment_id, evaluation, run_id=run_id)
             self.manager.finish_run(run_id, experiment_id, "completed")
             return RunOutcome(
@@ -738,15 +798,19 @@ class TrainKitService:
         experiment_id: str,
         *,
         checkpoint_name: str | None = None,
+        checkpoint_run_id: str | None = None,
         metrics: Sequence[str] | None = None,
     ) -> RunOutcome:
         details = self.manager.history(experiment_id)
-        config = self.load_config(details["config"])
+        config = self._saved_config(details)
         _ensure_classification(config)
-        _, checkpoint = self._checkpoint_path(experiment_id, checkpoint_name)
-        prepared = self._prepare_data(config, self._encoder_payload(experiment_id))
+        selected, checkpoint = self._checkpoint_path(
+            experiment_id, checkpoint_name, run_id=checkpoint_run_id
+        )
+        prepared = self._checkpoint_data(details, config, selected)
         run_id = self.manager.start_run(experiment_id)
         try:
+            self.manager.metadata.bind_run_inputs(run_id, prepared.dataset_id, selected["id"])
             payload = load_checkpoint(checkpoint, trusted=True)
             adapter, model, _ = self._restore_for_evaluation(config, payload)
             training = TrainingResult(
@@ -1131,7 +1195,7 @@ class TrainKitService:
         if source is None:
             if loaded is None:
                 raise DataValidationError("A dataset ID or source is required")
-            records, _ = self._config_records(loaded)
+            records, _, _ = self._config_records(loaded)
             data = DatasetData(format=DataFormat.JSON, records=list(records))
         else:
             data, _ = self._read_source(source, format)

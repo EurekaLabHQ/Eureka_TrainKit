@@ -51,6 +51,62 @@ def test_mlp_evaluation_after_restart(tmp_path: Path) -> None:
         torch.testing.assert_close(restored.training.model.state_dict()[name], value)
 
 
+@pytest.mark.parametrize("source", ["memory", "csv"])
+def test_resume_keeps_both_final_checkpoints_after_restart(tmp_path: Path, source: str) -> None:
+    torch = pytest.importorskip("torch")
+    service = TrainKitService(tmp_path)
+    config = _config("mlp", {"hidden_dims": [5]})
+    if source == "csv":
+        path = tmp_path / "samples.csv"
+        path.write_text(
+            "x,y,target\n" + "".join(f"{i},{i % 3},{i % 3}\n" for i in range(30)), encoding="utf-8"
+        )
+        config.dataset = config.dataset.model_copy(
+            update={"source_type": "csv", "source": str(path), "options": {}}
+        )
+    first = service.start(config)
+    if source == "csv":
+        path.write_text("other,target\n1,0\n2,1\n", encoding="utf-8")
+    experiment = first.experiment_id
+    _, original = service._checkpoint_path(experiment, "final.pt")
+    before = original.read_bytes()
+    (dataset,) = service.manager.get_datasets(experiment)
+    service.manager.associate_dataset(experiment, "synthetic", "zzz-other")
+    second = service.resume(experiment, checkpoint_name="final.pt")
+    if source == "csv":
+        path.unlink()
+    assert second.run_id != first.run_id
+    assert original.read_bytes() == before
+    restarted = TrainKitService(tmp_path)
+    finals = [
+        row for row in restarted.manager.get_checkpoints(experiment) if row["name"] == "final.pt"
+    ]
+    assert [row["run_id"] for row in finals] == [first.run_id, second.run_id]
+    assert [row["epoch"] for row in finals] == [1, 2]
+    assert restarted._checkpoint_path(experiment, "final.pt")[0] == finals[-1]
+    assert restarted.manager.get_run(second.run_id)["source_checkpoint_id"] == finals[0]["id"]
+    for row, run in zip(finals, [first, second], strict=True):
+        assert row["path"] == f"checkpoints/run-{run.run_id}/final.pt"
+        restored = restarted.evaluate(
+            experiment, checkpoint_run_id=run.run_id, checkpoint_name="final.pt"
+        )
+        assert restarted.manager.get_run(run.run_id)["dataset_version"] == dataset["version"]
+        evaluation_run = restarted.manager.get_run(restored.run_id)
+        assert evaluation_run["source_checkpoint_id"] == row["id"]
+        assert evaluation_run["dataset_version"] == dataset["version"]
+        assert restored.resumed_from == str(
+            restarted.manager.artifacts.artifact_path(experiment, row["path"])
+        )
+        torch.testing.assert_close(
+            restored.training.model.state_dict(), run.training.model.state_dict()
+        )
+    assert restarted.export_model(experiment, checkpoint_name=finals[0]["path"])["source"] == str(
+        original
+    )
+    with pytest.raises(KeyError, match="No checkpoint"):
+        restarted.evaluate(experiment, checkpoint_run_id="missing")
+
+
 @pytest.mark.parametrize("legacy_payload", [False, True])
 def test_cnn_checkpoint_restoration_and_evaluation(tmp_path: Path, legacy_payload: bool) -> None:
     torch = pytest.importorskip("torch")

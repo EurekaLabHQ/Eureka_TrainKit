@@ -1,6 +1,7 @@
 """Integration tests for persistent evaluation and experiment history."""
 
 import json
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -44,6 +45,56 @@ def test_metrics_logs_and_runs_survive_restart(tmp_path: Path) -> None:
     ]
     assert details["runs"][0]["id"] == run_id
     assert len(details["metric_history"]) == 4
+
+
+def test_migrate_legacy_checkpoints_and_isolate_run_copies(tmp_path: Path) -> None:
+    manager = ExperimentManager(tmp_path)
+    experiment = manager.create(_config())
+    first = manager.start_run(experiment)
+    original = manager.artifacts.save_artifact(
+        experiment, f"checkpoints/run-{first}/final.pt", b"old"
+    )
+    with sqlite3.connect(tmp_path / "trainkit.db") as db:
+        db.executescript("""
+            DROP TABLE run_inputs;
+            DROP TABLE experiment_checkpoints;
+            CREATE TABLE experiment_checkpoints (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                experiment_id TEXT NOT NULL REFERENCES experiments(id),
+                run_id TEXT REFERENCES runs(id), name TEXT NOT NULL, path TEXT NOT NULL,
+                epoch INTEGER, step INTEGER, metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL, UNIQUE (experiment_id, name));
+            CREATE INDEX idx_checkpoints_experiment ON experiment_checkpoints(experiment_id);
+        """)
+        db.execute(
+            """INSERT INTO experiment_checkpoints VALUES
+            (42, ?, ?, 'final.pt', ?, 3, 12, '{"best":true}', '2026-01-01')""",
+            (experiment, first, f"checkpoints/run-{first}/final.pt"),
+        )
+
+    manager = ExperimentManager(tmp_path)
+    for value in (b"new", b"latest"):
+        run = manager.start_run(experiment)
+        external = tmp_path / "final.pt"
+        external.write_bytes(value)
+        manager.record_training_result(
+            experiment, TrainingResult(model=None, checkpoints=[str(external)]), run_id=run
+        )
+    again = ExperimentManager(tmp_path)
+    rows = again.get_checkpoints(experiment)
+    assert len(rows) == 3
+    assert rows[0]["id"] == 42 and rows[0]["metadata"] == {"best": True}
+    assert rows[0]["epoch"] == 3 and rows[0]["step"] == 12
+    assert rows[0]["created_at"] == "2026-01-01"
+    assert original.read_bytes() == b"old"
+    for row, value in zip(rows, (b"old", b"new", b"latest"), strict=True):
+        assert row["path"] == f"checkpoints/run-{row['run_id']}/final.pt"
+        assert again.artifacts.load_artifact(experiment, row["path"]) == value
+    for _ in range(2):
+        again.associate_checkpoint(experiment, "final.pt", external)
+    assert len(again.get_checkpoints(experiment)) == 4
+    with sqlite3.connect(tmp_path / "trainkit.db") as db:
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
 
 def test_dataset_checkpoint_artifacts_and_report(tmp_path: Path) -> None:

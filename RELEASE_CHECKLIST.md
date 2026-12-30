@@ -1,6 +1,6 @@
 # Eureka TrainKit v0.1.0 Release Checklist
 
-Original audit: 2026-12-26 (UTC). Status updated: 2026-12-27 (UTC).
+Original audit: 2026-12-26 (UTC). Status updated: 2026-12-30 (UTC).
 
 ## Decision
 
@@ -8,10 +8,10 @@ Original audit: 2026-12-26 (UTC). Status updated: 2026-12-27 (UTC).
 
 [Main CI run 52071617593](https://github.com/EurekaLabHQ/Eureka_TrainKit/actions/runs/52071617593)
 passed both jobs. The [test report](TEST_REPORT.md) records the exact counts and
-scope. The following status applies to `32ccb8c`; the original findings and
+scope at `32ccb8c`. The updated status below also covers subsequent fixes. The original findings and
 clearance criteria are retained below for traceability.
 
-## Current blocker status — 2026-12-27
+## Current blocker status — 2026-12-30
 
 | Audit IDs | Status and evidence |
 | --- | --- |
@@ -21,7 +21,9 @@ clearance criteria are retained below for traceability.
 | RB-06 | **Partial.** [#11](https://github.com/EurekaLabHQ/Eureka_TrainKit/pull/11) corrected the dashboard response mapping. Verify the complete API-to-UI flow end to end. |
 | RB-08 | **Partial.** [#13](https://github.com/EurekaLabHQ/Eureka_TrainKit/pull/13) requires trusted local checkpoint loading. Restrict API host paths and sanitize errors before broader deployment. |
 | RB-10 | **Partial.** The optional collator guard works and Ruff passes. Verify ImageFolder with Pillow and run the optional dependency matrix for the claimed scope. |
-| RB-02, RB-04, RB-05 | **Open.** Default BCE, per-run checkpoint history and immutable dataset reuse remain unresolved. |
+| RB-04 | Run-scoped associations and artifact copies. [Migration tests](tests/integration/test_experiment_history.py) cover legacy rows; [CPU tests](tests/integration/test_checkpoint_evaluation.py) cover resume, restart and historical selection. |
+| RB-05 | Local classifiers reuse verified splits and the saved encoder. [Snapshot tests](tests/integration/test_dataset_snapshots.py) cover changed/deleted CSVs, inline records, corruption and legacy migration. [CPU tests](tests/integration/test_checkpoint_evaluation.py) verify lineage across resume and historical evaluation. |
+| RB-02 | **Open.** Default BCE remains unresolved. |
 | RB-09, RB-11, RB-12, RB-13 | **Open.** LLM validation and output isolation, record-based CNN input, reproducible resume and device propagation still require clearance. |
 
 Physical accelerator compatibility remains unverified. The conditions at the end

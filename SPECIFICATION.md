@@ -401,9 +401,22 @@ Index: `idx_runs_experiment` on `runs(experiment_id)`.
 | `experiment_logs` | Level, message, structured JSON data, timestamp, and optional run ID |
 | `experiment_datasets` | Dataset name/version, source/artifact paths, and metadata |
 | `experiment_checkpoints` | Checkpoint name/path, run ID, epoch, step, and metadata |
+| `run_inputs` | `run_id` (primary key), `dataset_id` (FK to `experiment_datasets.id`) and optional `checkpoint_id` (FK to `experiment_checkpoints.id`) |
 
-These tables are created with `IF NOT EXISTS`; opening an older database adds
-the tables without removing existing experiment or run records.
+Checkpoint names are unique per experiment and run. Legacy associations without
+a run retain one row per experiment and name. `TrainKitService.evaluate()` and
+`resume()` accept `checkpoint_run_id` and `checkpoint_name`. A registered relative
+path selects an exact artifact through `--checkpoint`; a bare name selects the
+newest matching association. Equal timestamps are ordered by checkpoint ID.
+
+Run history and reports expose `dataset_id`, `dataset_version` and
+`source_checkpoint_id`. A version used by a run cannot be reassigned. On first
+upgrade, SQLite binds existing runs only when the experiment has a single dataset
+association. Legacy restore uses the saved raw copy or persisted inline records,
+the stored encoder and a reconstruction checked against the original split hash.
+Ambiguous lineage, missing data and checksum mismatches stop the operation.
+New training still validates the configured source. Editing that source affects
+only future experiments. These guarantees apply to local record classifiers.
 
 ### Artifacts
 
