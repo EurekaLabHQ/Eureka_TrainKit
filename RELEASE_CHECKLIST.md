@@ -22,7 +22,8 @@ clearance criteria are retained below for traceability.
 | RB-08 | **Partial.** [#13](https://github.com/EurekaLabHQ/Eureka_TrainKit/pull/13) requires trusted local checkpoint loading. Restrict API host paths and sanitize errors before broader deployment. |
 | RB-10 | **Partial.** The optional collator guard works and Ruff passes. Verify ImageFolder with Pillow and run the optional dependency matrix for the claimed scope. |
 | RB-04 | Run-scoped associations and artifact copies. [Migration tests](tests/integration/test_experiment_history.py) cover legacy rows; [CPU tests](tests/integration/test_checkpoint_evaluation.py) cover resume, restart and historical selection. |
-| RB-02, RB-05 | **Open.** Default BCE and immutable dataset reuse remain unresolved. |
+| RB-05 | Local classifiers reuse verified splits and the saved encoder. [Snapshot tests](tests/integration/test_dataset_snapshots.py) cover changed/deleted CSVs, inline records, corruption and legacy migration. [CPU tests](tests/integration/test_checkpoint_evaluation.py) verify lineage across resume and historical evaluation. |
+| RB-02 | **Open.** Default BCE remains unresolved. |
 | RB-09, RB-11, RB-12, RB-13 | **Open.** LLM validation and output isolation, record-based CNN input, reproducible resume and device propagation still require clearance. |
 
 Physical accelerator compatibility remains unverified. The conditions at the end
