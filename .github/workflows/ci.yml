@@ -23,6 +23,12 @@ jobs:
         run: ruff format --check .
       - name: Pytest
         run: pytest
+      - name: Install CPU PyTorch for checkpoint regression tests
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: PyTorch checkpoint evaluation regression tests
+        run: >-
+          pytest tests/integration/test_checkpoint_evaluation.py
+          tests/e2e/test_official_cli.py::test_pytorch_evaluate_from_checkpoint
 
   frontend:
     name: Frontend (lint, typecheck, format, build)

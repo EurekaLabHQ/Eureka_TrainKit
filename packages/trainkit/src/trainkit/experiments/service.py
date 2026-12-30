@@ -344,7 +344,7 @@ class TrainKitService:
     """Local application workflows shared by the official CLI and future APIs."""
 
     def __init__(self, workspace: str | Path, *, hub: DataHub | None = None) -> None:
-        self.workspace = Path(workspace)
+        self.workspace = Path(workspace).resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.manager = ExperimentManager(self.workspace)
         self.hub = hub or DataHub(self.workspace / "data_hub")
@@ -479,14 +479,26 @@ class TrainKitService:
 
     @staticmethod
     def _target_column(config: CoreConfig, records: Sequence[Mapping[str, Any]]) -> str:
-        if config.dataset.target_column:
-            return config.dataset.target_column
-        for candidate in ("target", "label", "y", "class"):
-            if records and candidate in records[0]:
-                return candidate
-        raise DataValidationError(
-            "A target_column is required (or use a target/label/y/class column)"
-        )
+        target = config.dataset.target_column
+        if not target:
+            for candidate in ("target", "label", "y", "class"):
+                if records and candidate in records[0]:
+                    target = candidate
+                    break
+            else:
+                raise DataValidationError(
+                    "A target_column is required (or use a target/label/y/class column)"
+                )
+        # Inferred targets are only known once the records have been loaded.
+        if target in (config.dataset.feature_columns or []):
+            message = f"feature_columns must not include target_column {target!r}"
+            raise ConfigError(
+                message,
+                errors=[
+                    {"loc": ["dataset", "feature_columns"], "msg": message, "type": "value_error"}
+                ],
+            )
+        return target
 
     def _split_records(
         self, config: CoreConfig, records: Sequence[Mapping[str, Any]]
@@ -588,9 +600,14 @@ class TrainKitService:
             suffix = f" named {name!r}" if name else ""
             raise KeyError(f"No checkpoint found for experiment {experiment_id}{suffix}")
         selected = max(checkpoints, key=lambda item: item["created_at"])
-        path = Path(selected["path"])
-        if not path.is_absolute():
-            path = self.manager.artifacts.artifact_path(experiment_id, path)
+        # Only the local workspace owner is trusted to write these artifacts.
+        root = self.manager.artifacts.root.resolve() / experiment_id / "checkpoints"
+        relative = Path(selected["path"])
+        if relative.anchor or ".." in relative.parts or ":" in str(relative):
+            raise ValueError("Expected a relative local checkpoint path")
+        path = self.manager.artifacts.artifact_path(experiment_id, str(relative)).resolve()
+        if not path.is_relative_to(root):
+            raise ValueError("Checkpoint must be inside the experiment's checkpoints directory")
         if not path.is_file():
             raise FileNotFoundError(f"Checkpoint artifact does not exist: {path}")
         return selected, path
@@ -642,13 +659,12 @@ class TrainKitService:
             raise
 
     def _restore_for_evaluation(
-        self, config: CoreConfig, checkpoint: Path
+        self, config: CoreConfig, payload: dict[str, Any]
     ) -> tuple[Any, Any, dict[str, Any]]:
-        payload = load_checkpoint(checkpoint)
         model_type, framework = _model_spec(config)
         if framework == "sklearn":
             adapter = SklearnModelAdapter(model_type)
-            return adapter, restore_sklearn_checkpoint(payload), payload
+            return adapter, restore_sklearn_checkpoint(payload, trusted=True), payload
         adapter = PyTorchModelAdapter(model_type)
         params = dict(
             payload.get("model_params") or payload.get("config", {}).get("model_params", {})
@@ -673,7 +689,7 @@ class TrainKitService:
         details = self.manager.history(experiment_id)
         config = self.load_config(details["config"])
         _, checkpoint = self._checkpoint_path(experiment_id, checkpoint_name)
-        payload = load_checkpoint(checkpoint)
+        payload = load_checkpoint(checkpoint, trusted=True)
         _model_spec(config)
         _ensure_classification(config)
         framework = payload.get("framework") or _model_spec(config)[1]
@@ -682,7 +698,7 @@ class TrainKitService:
         try:
             hardware = self._hardware(config)
             if framework == "sklearn":
-                adapter, model, _ = self._restore_for_evaluation(config, checkpoint)
+                adapter, model, _ = self._restore_for_evaluation(config, payload)
                 training = TrainingResult(
                     model=model,
                     metadata={
@@ -731,7 +747,8 @@ class TrainKitService:
         prepared = self._prepare_data(config, self._encoder_payload(experiment_id))
         run_id = self.manager.start_run(experiment_id)
         try:
-            adapter, model, _ = self._restore_for_evaluation(config, checkpoint)
+            payload = load_checkpoint(checkpoint, trusted=True)
+            adapter, model, _ = self._restore_for_evaluation(config, payload)
             training = TrainingResult(
                 model=model,
                 metadata={"evaluation_only": True, "checkpoint": str(checkpoint)},

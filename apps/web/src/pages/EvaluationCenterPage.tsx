@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, errorMessage } from '../api/client';
+import { evaluationView } from '../evaluation';
 import { useResource } from '../hooks/useResource';
 import { formatDate, formatValue } from '../format';
 import type { EvaluationResponse } from '../types';
@@ -76,18 +77,7 @@ export default function EvaluationCenterPage() {
 
   const experiment = selected.data?.[0] ?? null;
   const history = selected.data?.[1] ?? null;
-  const details = result?.evaluation.details ?? {};
-  const confusionMatrix = details.confusion_matrix as number[][] | undefined;
-  const labels = (details.labels as string[] | undefined) ?? [];
-  const perClass = details.per_class as Record<string, Record<string, number>> | undefined;
-  const chartData = perClass
-    ? Object.entries(perClass).map(([label, values]) => ({
-        label,
-        precision: values.precision,
-        recall: values.recall,
-        f1: values.f1,
-      }))
-    : [];
+  const { chartData, confusionMatrix, labels } = evaluationView(result?.evaluation);
 
   return (
     <div>
@@ -208,8 +198,8 @@ export default function EvaluationCenterPage() {
                       <tr>
                         <th className="pb-3">Actual / predicted</th>
                         {labels.map((label) => (
-                          <th key={label} className="pb-3">
-                            {label}
+                          <th key={label.key} className="pb-3">
+                            {label.text}
                           </th>
                         ))}
                       </tr>
@@ -218,7 +208,7 @@ export default function EvaluationCenterPage() {
                       {confusionMatrix.map((row, rowIndex) => (
                         <tr key={rowIndex}>
                           <td className="py-3 font-medium text-slate-300">
-                            {labels[rowIndex] ?? rowIndex}
+                            {labels[rowIndex]?.text ?? rowIndex}
                           </td>
                           {row.map((value, columnIndex) => (
                             <td key={columnIndex} className="py-3 text-slate-400">

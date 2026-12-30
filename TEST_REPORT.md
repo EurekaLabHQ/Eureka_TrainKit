@@ -1,8 +1,30 @@
 # Eureka TrainKit v0.1.0 Test and Integration Audit Report
 
-Audit date: 2026-12-26 (UTC)
+## Current CI snapshot — 2026-12-27 (UTC)
 
-## Environment
+[Main CI run 52071617593](https://github.com/EurekaLabHQ/Eureka_TrainKit/actions/runs/52071617593)
+passed on [`32ccb8c`](https://github.com/EurekaLabHQ/Eureka_TrainKit/commit/32ccb8cb66107a36cfa34cf580060703955cadc1).
+**v0.1.0 remains blocked.** See the [release checklist](RELEASE_CHECKLIST.md)
+for outstanding findings and [known limitations](KNOWN_LIMITATIONS.md) for the
+supported scope.
+
+| Ubuntu CI check | Result |
+| --- | --- |
+| [Python 3.12](https://github.com/EurekaLabHQ/Eureka_TrainKit/actions/runs/52071617593/job/161007533911) with `dev,api,classic` | **348 passed, 14 skipped, 2 warnings**. Ruff lint and format passed (139 files already formatted). |
+| CPU PyTorch checkpoint evaluation | **6 passed** in a separate step after installing torch. This covers checkpoint evaluation only. |
+| [Frontend, Node.js 20](https://github.com/EurekaLabHQ/Eureka_TrainKit/actions/runs/52071617593/job/161007534253) | **16 tests passed in 3 files**. ESLint, TypeScript, Prettier and production build passed. |
+
+The [collator test](tests/unit/test_llm.py#L316) now uses `pytest.importorskip("torch")`.
+CI recorded a skip when torch was absent. The later checkpoint step did not
+rerun the collator. CI also leaves live cloud testing disabled and does not
+establish that the ImageFolder fixture works with Pillow installed.
+
+## Historical audit — 2026-12-26 (UTC)
+
+All results below describe the original Windows audit. The failure counts,
+reproductions and coverage gaps are preserved as evidence from that date.
+
+### Environment
 
 | Component | Version / condition |
 | --- | --- |
@@ -19,7 +41,7 @@ missing `uuid_utils` dependency. Tests were therefore run with
 `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`. This is an environment/plugin issue, not a
 TrainKit test result.
 
-## Automated checks
+### Automated checks
 
 | Check | Command / scope | Result |
 | --- | --- | --- |
@@ -38,7 +60,7 @@ TrainKit test result.
 | Fresh CLI smoke | `trainkit --help`, `trainkit init`, `trainkit model list --json` | **Passed** in the isolated environment. |
 | Fresh API smoke | FastAPI `TestClient`: health, CSV import, classic training job, evaluation | **Passed after polling the asynchronous job to completion**; evaluation returned HTTP 200 with flat evaluation fields. |
 
-### Ruff format failures
+#### Ruff format failures
 
 - `apps/cli/src/trainkit_cli/app.py`
 - `docs/evaluation.md`
@@ -49,7 +71,7 @@ TrainKit test result.
 - `packages/trainkit/src/trainkit/storage/sqlite.py`
 - `tests/integration/test_experiment_history.py`
 
-## Focused reproductions
+### Focused reproductions
 
 These were ad hoc read-only audit scripts using temporary directories. They are
 not new repository tests and did not modify implementation files.
@@ -69,7 +91,7 @@ not new repository tests and did not modify implementation files.
 | Distribution version lookup in fresh install | `eureka-trainkit` was `0.1.0`, but `_trainkit_version()` returned `unknown` because it queries `trainkit`. |
 | API evaluation response vs dashboard expectation | Response contained `evaluation.accuracy`, `labels`, `confusion_matrix`, and `per_class` directly; the dashboard reads `evaluation.details`. |
 
-## Audit category results
+### Audit category results
 
 | # | Category | Result and evidence |
 | --- | --- | --- |
@@ -89,7 +111,7 @@ not new repository tests and did not modify implementation files.
 | 14 | Error handling | **Partial.** Structured TrainKit errors and CLI exit codes are covered. API `KeyError -> 404`, internal exception disclosure, and some unsupported combinations produce confusing errors. |
 | 15 | Security and dependencies | **Fail for untrusted/remote use.** Artifact traversal, unsafe deserialization, arbitrary host paths, and missing CI dependency coverage are present. Localhost trusted use is the only supportable boundary. |
 
-## Important coverage gaps
+### Important coverage gaps
 
 - No real Hugging Face model or PEFT fine-tuning run was executed.
 - No physical CUDA, ROCm, Intel XPU, or MPS device was tested.
@@ -102,7 +124,7 @@ not new repository tests and did not modify implementation files.
 - No untrusted-checkpoint or remote API security test was performed; the findings
   are based on direct code paths and local reproductions.
 
-## Release conclusion
+### Release conclusion
 
 The passing classic workflow and frontend build are useful signals, but they do
 not satisfy the mandatory MVP acceptance criteria. The release remains blocked as

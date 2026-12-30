@@ -198,8 +198,8 @@ class ModelAdapter(ABC):
         """Optionally persist a model; adapters may override this."""
         raise NotImplementedError(f"{self.name} does not support model persistence")
 
-    def load(self, path: Path) -> None:
-        """Optionally restore a model; adapters may override this."""
+    def load(self, path: Path, *, trusted: bool = False) -> Any:
+        """Restore a model only after explicit confirmation of local file trust."""
         raise NotImplementedError(f"{self.name} does not support model persistence")
 
 

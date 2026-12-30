@@ -7,7 +7,7 @@ import random
 import sys
 from collections.abc import Mapping
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from .errors import CheckpointError
@@ -188,22 +188,37 @@ def restore_random_state(state: Mapping[str, Any]) -> None:
         raise CheckpointError(f"Unable to restore random state: {exc}") from exc
 
 
-def load_checkpoint(path: str | Path) -> dict[str, Any]:
+def trusted_local_path(path: str | Path, *, trusted: bool) -> Path:
+    """Require explicit trust before accessing a model or checkpoint file."""
+    if trusted is not True:
+        raise CheckpointError("Checkpoint loading requires explicit trust (trusted=True)")
+    checkpoint_path = Path(path)
+    local = PureWindowsPath(path)
+    if str(path).replace("\\", "/").startswith("//") or any(
+        ":" in part for part in local.parts if part != local.anchor
+    ):
+        raise CheckpointError("Only trusted local checkpoint files are supported")
+    if not checkpoint_path.is_file():
+        raise CheckpointError("Expected a regular checkpoint file", path=str(path))
+    return checkpoint_path
+
+
+def load_checkpoint(path: str | Path, *, trusted: bool = False) -> dict[str, Any]:
     """Load a trusted local checkpoint.
 
     PyTorch checkpoints can contain RNG state and estimator metadata, so the
-    explicit ``weights_only=False`` compatibility path is intentional. Only
-    load checkpoints from a trusted source.
+    full snapshots require unrestricted deserialization. Set ``trusted=True``
+    only for files produced and kept in a trusted local workspace. Loading
+    either format can execute arbitrary code.
     """
-    checkpoint_path = Path(path)
+    checkpoint_path = trusted_local_path(path, trusted=trusted)
+    if checkpoint_path.suffix.lower() not in {".pt", ".pth", ".pkl"}:
+        raise CheckpointError("Unsupported checkpoint extension")
     try:
-        if checkpoint_path.suffix in {".pt", ".pth"}:
+        if checkpoint_path.suffix.lower() in {".pt", ".pth"}:
             import torch
 
-            try:
-                return torch.load(checkpoint_path, map_location="cpu", weights_only=False)
-            except TypeError:
-                return torch.load(checkpoint_path, map_location="cpu")
+            return torch.load(checkpoint_path, map_location="cpu", weights_only=False)
         with checkpoint_path.open("rb") as handle:
             return pickle.load(handle)
     except Exception as exc:
@@ -231,12 +246,16 @@ def restore_torch_checkpoint(
     return dict(payload)
 
 
-def restore_sklearn_checkpoint(payload: Mapping[str, Any]) -> Any:
+def restore_sklearn_checkpoint(payload: Mapping[str, Any], *, trusted: bool = False) -> Any:
     """Restore a fitted scikit-learn estimator from its checkpoint payload."""
     if payload.get("model") is not None:
         return payload["model"]
     weights = payload.get("model_state_dict", payload.get("model_weights"))
     if isinstance(weights, bytes):
+        if trusted is not True:
+            raise CheckpointError(
+                "Unpickling estimator bytes requires explicit trust (trusted=True)"
+            )
         return pickle.loads(weights)
     raise CheckpointError("Checkpoint does not contain a scikit-learn estimator")
 

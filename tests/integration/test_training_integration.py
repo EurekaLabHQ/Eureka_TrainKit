@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from trainkit.core.interfaces import DatasetSplit, TrainingResult
-from trainkit.models import PyTorchModelAdapter
+from trainkit.models import PyTorchModelAdapter, SklearnModelAdapter
 from trainkit.training import (
     EarlyStoppingConfig,
     TrainingCallback,
@@ -27,6 +27,26 @@ def _classification_data() -> tuple[object, object]:
     features = np.linspace(-2.0, 2.0, 40, dtype=np.float32).reshape(-1, 1)
     labels = (features[:, 0] > 0).astype(np.int64)
     return features, labels
+
+
+def test_trusted_sklearn_adapter_round_trip(tmp_path: Path) -> None:
+    linear = pytest.importorskip("sklearn.linear_model")
+    features, labels = _classification_data()
+    model = linear.LogisticRegression().fit(features, labels)
+    path = tmp_path / "model.pkl"
+    SklearnModelAdapter().save(path, model)
+    restored = SklearnModelAdapter().load(path, trusted=True)
+    np.testing.assert_array_equal(restored.predict(features), model.predict(features))
+
+
+def test_trusted_torch_adapter_round_trip(tmp_path: Path) -> None:
+    torch = pytest.importorskip("torch")
+    adapter = PyTorchModelAdapter()
+    model = adapter.initialize(input_dim=1, num_classes=2)
+    path = tmp_path / "model.pt"
+    adapter.save(path, model)
+    restored = PyTorchModelAdapter().load(path, trusted=True)
+    torch.testing.assert_close(restored.state_dict(), model.state_dict())
 
 
 class RecordingCallback(TrainingCallback):
@@ -65,7 +85,7 @@ def test_logistic_regression_checkpoint_events_and_logs(tmp_path: Path) -> None:
     ]
     assert len(log_records) == len(result.events)
 
-    payload = load_checkpoint(result.checkpoints[0])
+    payload = load_checkpoint(result.checkpoints[0], trusted=True)
     assert payload["epoch"] == 1
     assert payload["step"] == 1
     assert payload["model_weights"] is not None
@@ -128,7 +148,7 @@ def test_mlp_training_loop_callbacks_and_checkpoint_state(tmp_path: Path) -> Non
     assert result.metadata["scheduler"] == "step"
     assert (tmp_path / "final.pt").is_file()
 
-    payload = load_checkpoint(tmp_path / "final.pt")
+    payload = load_checkpoint(tmp_path / "final.pt", trusted=True)
     assert payload["epoch"] == result.epochs
     assert payload["step"] == result.steps
     assert payload["model_state_dict"]

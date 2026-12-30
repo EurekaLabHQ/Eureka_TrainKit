@@ -30,6 +30,7 @@ from .schemas import (
     DatasetBuildRequest,
     DatasetPathImportRequest,
     EvaluationRunRequest,
+    EvaluationRunResponse,
     ExperimentCreateRequest,
     ModelExportRequest,
     TrainingRunRequest,
@@ -95,7 +96,9 @@ def _outcome_payload(outcome: RunOutcome) -> dict[str, Any]:
         "run_id": outcome.run_id,
         "resumed_from": outcome.resumed_from,
         "metrics": json_safe(outcome.metrics),
-        "evaluation": outcome.evaluation.to_dict(),
+        # EvalLabResult exposes its report as a flat mapping. Preserve that
+        # public HTTP contract rather than duplicating matrix-sized details.
+        "evaluation": json_safe(outcome.evaluation.to_dict()),
         "training": {
             "history": json_safe(outcome.training.history),
             "events": [event.to_dict() for event in outcome.training.events],
@@ -461,7 +464,7 @@ def create_app(
         services: Services = request.app.state.services
         return services.manager.generate_report(experiment_id)
 
-    @app.post("/api/evaluation/runs")
+    @app.post("/api/evaluation/runs", response_model=EvaluationRunResponse)
     def evaluate_experiment(payload: EvaluationRunRequest, request: Request) -> dict[str, Any]:
         services: Services = request.app.state.services
         outcome = services.service.evaluate(
@@ -495,12 +498,11 @@ def create_app(
             )
             history, queue = services.broker.subscribe(job_id)
             try:
-                for event in history:
-                    await websocket.send_json(
-                        {"type": "job_event", "job_id": job_id, "event": event}
-                    )
+                replay = iter(history)
                 while True:
-                    event = await _next_event(websocket, queue)
+                    event = next(replay, None)
+                    if event is None:
+                        event = await _next_event(websocket, queue)
                     if event is _DISCONNECT:
                         break
                     if event is _NO_EVENT:
@@ -508,6 +510,9 @@ def create_app(
                     await websocket.send_json(
                         {"type": "job_event", "job_id": job_id, "event": event}
                     )
+                    if event.get("event_type") in {"job_completed", "job_failed"}:
+                        await websocket.close(code=1000)
+                        return
             finally:
                 services.broker.unsubscribe(job_id, queue)
         except (WebSocketDisconnect, RuntimeError):

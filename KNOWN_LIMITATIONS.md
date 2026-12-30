@@ -1,6 +1,10 @@
 # Eureka TrainKit v0.1.0 Known Limitations
 
-Audit date: 2026-12-26 (UTC)
+Original audit: 2026-12-26 (UTC). Status updated: 2026-12-27 (UTC).
+
+[Main CI run 52071617593](https://github.com/EurekaLabHQ/Eureka_TrainKit/actions/runs/52071617593)
+passed. The [test report](TEST_REPORT.md) separates current results from the
+original audit. The [release checklist](RELEASE_CHECKLIST.md) remains blocked.
 
 This document records limitations that must not be hidden by a release claim. It
 includes confirmed defects, unsupported combinations, and features that remain
@@ -11,9 +15,7 @@ unfinished. See [TEST_REPORT.md](TEST_REPORT.md) for commands and reproductions 
 
 | Area | Limitation | Impact / required action |
 | --- | --- | --- |
-| PyTorch evaluation | Restoring an MLP/CNN checkpoint passes `num_classes` twice. | `trainkit evaluate` and API evaluation fail for PyTorch experiments. Fix restoration and add coverage. |
 | BCE loss | Default two-class MLP output is incompatible with `binary_cross_entropy`. | Training fails unless a special one-output configuration is supplied; validate and test the supported configuration. |
-| Target leakage | The service accepts the target column in explicit `feature_columns`. | Labels can become model inputs. Reject this configuration. |
 | CNN service input | The record encoder emits flat vectors, while the CNN trainer expects shaped image tensors or a square flat width. | CNN through CLI/API record workflows can fail even though it is listed by `model list`. Provide an image pipeline or reject it explicitly. |
 | Device propagation | `TrainingConfig.device` is not copied by `TrainingEngineConfig.from_value`. | Python API users can silently train on CPU after requesting another device. |
 | Resume reproducibility | DataLoader generator state and early-stopping state are not restored. | Resumed PyTorch training is not equivalent to an uninterrupted run. |
@@ -22,7 +24,6 @@ unfinished. See [TEST_REPORT.md](TEST_REPORT.md) for commands and reproductions 
 | LLM output directories | Adapter and checkpoint directories are shared across runs with the same configuration. | A second real run can fail with `llm_adapter_output_exists`; checkpoint rotation can affect another run. Namespace outputs per run. |
 | Version metadata | Reports query distribution `trainkit`, while the package is `eureka-trainkit`. | Reproducibility reports can contain `unknown` instead of the actual version. |
 | ImageFolder tests | The test PNG has a bad IDAT checksum; Pillow verification rejects it. The fallback can behave differently without Pillow. | The unit suite is environment-dependent and Pillow is not declared in the base/test dependencies. Fix the fixture and dependency/test matrix. |
-| Optional test guards | The LLM collator test imports torch without skipping when torch is absent. | The fresh classic-only suite fails instead of skipping the optional test. |
 | SQLite lifecycle | `completed_at` is retained with `COALESCE` when an experiment is rerun; concurrency uses no explicit WAL/busy timeout. | Timestamp history can be stale, and concurrent API jobs may encounter lock errors. Add lifecycle/concurrency tests. |
 
 ## Training and evaluation boundaries
@@ -33,6 +34,9 @@ unfinished. See [TEST_REPORT.md](TEST_REPORT.md) for commands and reproductions 
 - Scikit-learn resume is evaluation-only: native estimators are restored, not
   incrementally fitted. This behavior is documented in the CLI implementation but
   must not be presented as continued fitting.
+- PyTorch checkpoint evaluation is regression-tested on CPU for MLP via the
+  service and CLI, and CNN via the training engine and checkpoint restoration.
+  The record-based CNN input limitation above still applies.
 - PyTorch MLP/CNN support has been exercised on CPU with synthetic arrays. It has
   not been validated for every input shape, image format, loss, optimizer,
   scheduler, or accelerator combination.
@@ -84,20 +88,18 @@ unfinished. See [TEST_REPORT.md](TEST_REPORT.md) for commands and reproductions 
 - Job cancellation, API resume, experiment comparison UI, an evaluation checkpoint
   picker, export destination selection, and dataset format override are not fully
   implemented.
-- The evaluation API/frontend response mismatch leaves confusion-matrix and
-  per-class panels empty despite successful metric calculation.
+- The dashboard now reads the flat evaluation report. The [frontend test](apps/web/src/evaluation.test.ts)
+  uses a sample response; an end-to-end check against a running API is still required.
 - The API's blanket `KeyError -> 404` handler can hide internal bugs as missing
   resources.
 - Internal exception messages are returned to clients. This is inappropriate for
   untrusted or remote deployments.
-- The dashboard has loading/error/empty states and uses real API data, but the
-  evaluation integration defect means not every production screen is fully
-  functional.
 
 ## Storage and security boundaries
 
-- `FilesystemArtifactStore` public methods do not consistently enforce containment;
-  `../` names and unsafe experiment IDs can escape the intended directory.
+- `FilesystemArtifactStore` rejects unsafe identifiers, traversal and redirected
+  paths. Use a private local store: these checks cannot prevent concurrent
+  directory replacement by another process with write access.
 - Checkpoint loading uses pickle/`weights_only=False`. Only trusted local
   checkpoints are safe with the current implementation.
 - The dataset path-import API accepts arbitrary absolute host paths. The current
@@ -114,9 +116,12 @@ unfinished. See [TEST_REPORT.md](TEST_REPORT.md) for commands and reproductions 
 - One wheel bundles the core library, CLI, and API. Base dependencies include
   Typer, which conflicts with the documented independently installable,
   dependency-light core packaging goal.
-- CI installs only `dev,api,classic`; it does not install `dl` or `llm`, so those
-  backends are skipped or untested in the declared CI job.
-- Ruff lint passes, but Ruff format check fails for eight files.
+- The general CI test step installs `dev,api,classic`. A dedicated CPU PyTorch
+  step installs `torch` and tests checkpoint evaluation (MLP through the service
+  and CLI, CNN through training-engine restoration). Other `dl` paths, hardware
+  accelerators, and `llm` backends remain skipped or untested in CI.
+- Ruff lint and formatting passed. The [collator test](tests/unit/test_llm.py#L316)
+  now skips when torch is absent. CI does not exercise that test with torch installed.
 - `SPECIFICATION.md` and `ARCHITECTURE.md` still contain planned labels for
   implemented API/frontend components. `IMPLEMENTATION_PLAN.md` contains historical
   test-count/status claims that do not match the current audit run. The CLI

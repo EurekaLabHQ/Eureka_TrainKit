@@ -97,7 +97,8 @@ def test_live_training_evaluation_report_and_registry(client: TestClient, tmp_pa
     dataset = _import(client, _write_csv(tmp_path / "training.csv"))
     job = _launch(client, dataset["dataset_id"])
 
-    with client.websocket_connect(f"/ws/events?job_id={job['job_id']}") as socket:
+    stream = f"/ws/events?job_id={job['job_id']}"
+    with client.websocket_connect(stream) as socket:
         snapshot = socket.receive_json()
         assert snapshot["type"] == "job_snapshot"
         event_types = []
@@ -108,6 +109,15 @@ def test_live_training_evaluation_report_and_registry(client: TestClient, tmp_pa
             if event.get("event_type") in {"job_completed", "job_failed"}:
                 break
         assert event_types[-1] == "job_completed", event_types
+        close = socket.receive()
+        assert close["type"] == "websocket.close" and close["code"] == 1000
+
+    # A late subscriber should receive the same events and a clean close.
+    with client.websocket_connect(stream) as socket:
+        assert socket.receive_json()["type"] == "job_snapshot"
+        assert [socket.receive_json()["event"]["event_type"] for _ in event_types] == event_types
+        close = socket.receive()
+        assert close["type"] == "websocket.close" and close["code"] == 1000
 
     for _ in range(100):
         current = client.get(f"/api/training/runs/{job['job_id']}").json()
@@ -128,9 +138,35 @@ def test_live_training_evaluation_report_and_registry(client: TestClient, tmp_pa
     artifacts = client.get(f"/api/experiments/{experiment_id}/artifacts").json()
     assert artifacts["files"]
 
-    evaluated = client.post("/api/evaluation/runs", json={"experiment_id": experiment_id})
+    evaluated = client.post(
+        "/api/evaluation/runs",
+        json={"experiment_id": experiment_id, "metrics": ["accuracy", "precision", "recall", "f1"]},
+    )
     assert evaluated.status_code == 200, evaluated.text
-    assert "accuracy" in evaluated.json()["metrics"]
+    evaluation_payload = evaluated.json()
+    assert "accuracy" in evaluation_payload["metrics"]
+
+    # This flat report is consumed directly by EvaluationCenterPage. Preserve
+    # all EvalLab fields without duplicating matrix-sized details in a second shape.
+    evaluation = evaluation_payload["evaluation"]
+    assert "details" not in evaluation
+    assert {"accuracy", "precision", "recall", "f1"} <= set(evaluation)
+    assert all(
+        evaluation[name] == evaluation_payload["metrics"][name]
+        for name in evaluation_payload["metrics"]
+    )
+    assert evaluation["average"]
+    labels = evaluation["labels"]
+    confusion_matrix = evaluation["confusion_matrix"]
+    assert labels
+    assert len(confusion_matrix) == len(labels)
+    assert all(len(row) == len(labels) for row in confusion_matrix)
+    assert set(evaluation["per_class"]) == {str(label) for label in labels}
+    assert set(evaluation["support"]) == {str(label) for label in labels}
+    assert all(
+        {"precision", "recall", "f1"} <= set(values) for values in evaluation["per_class"].values()
+    )
+
     assert client.get(f"/api/evaluation/{experiment_id}").json()["metrics"]
 
     registry = client.get("/api/models/registry").json()

@@ -119,11 +119,14 @@ class PyTorchModelAdapter(ModelAdapter):
         params.update(overrides)
         if training_config is not None and training_config.random_state is not None:
             require_torch().manual_seed(training_config.random_state)
+        # Checkpoints may store dimensions both explicitly and in model_params.
+        # Always consume them before forwarding the remaining hyperparameters.
         parameter_input_dim = params.pop("input_dim", None)
         parameter_channels = params.pop("in_channels", None)
-        input_dim = input_dim or parameter_input_dim
-        in_channels = in_channels or parameter_channels or 1
-        classes = num_classes or int(params.pop("num_classes", 2))
+        parameter_classes = params.pop("num_classes", 2)
+        input_dim = input_dim if input_dim is not None else parameter_input_dim
+        in_channels = in_channels if in_channels is not None else parameter_channels or 1
+        classes = num_classes if num_classes is not None else int(parameter_classes)
         self._input_dim = input_dim
         self._num_classes = classes
         self._in_channels = in_channels
@@ -212,12 +215,12 @@ class PyTorchModelAdapter(ModelAdapter):
             output,
         )
 
-    def load(self, path: Path) -> Any:
-        torch_module = require_torch()
-        try:
-            payload = torch_module.load(Path(path), map_location="cpu", weights_only=False)
-        except TypeError:  # PyTorch versions before the weights_only argument
-            payload = torch_module.load(Path(path), map_location="cpu")
+    def load(self, path: Path, *, trusted: bool = False) -> Any:
+        """Restore a trusted local model. Full snapshots can execute code."""
+        from ..training.checkpoints import trusted_local_path
+
+        path = trusted_local_path(path, trusted=trusted)
+        payload = require_torch().load(path, map_location="cpu", weights_only=False)
         if self._model is None:
             model_type = payload.get("model_type", self.model_type)
             params = dict(
