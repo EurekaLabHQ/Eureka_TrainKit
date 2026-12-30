@@ -164,6 +164,10 @@ Sandbox storage is ephemeral and is never the system of record. TrainKit persist
 
 Resume creates a new cloud job and re-uploads persisted state plus the selected
 checkpoint. It does not overwrite the original job or its artifacts.
+Automatic selection prefers `final.pt` or `final.pkl`, then the highest numbered
+epoch checkpoint. It skips `best.pt` and training logs. For custom checkpoint
+formats outside `.pt`, `.pth`, `.pkl`, `.joblib`, `.bin` and `.safetensors`,
+provide the checkpoint path explicitly.
 
 ## Supported workloads and limitations
 

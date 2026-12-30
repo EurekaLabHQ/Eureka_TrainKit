@@ -125,6 +125,45 @@ def test_resume_uses_persisted_checkpoint_and_quotes_remote_path(tmp_path: Path)
     assert submitted.files[-1].remote_path == submitted.resume_from
 
 
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (["final.pt", "checkpoint_epoch_0002.pt", "best.pt"], "final.pt"),
+        (["best.pt", "final.pt", "training_log.jsonl"], "final.pt"),
+        (
+            ["checkpoint_epoch_0010.pt", "checkpoint_epoch_0002.pt", "best.pt"],
+            "checkpoint_epoch_0010.pt",
+        ),
+        (["training_log.jsonl", "best.pt"], None),
+    ],
+)
+def test_cloud_resume_selects_training_checkpoint(
+    tmp_path: Path, names: list[str], expected: str | None
+) -> None:
+    service = CloudJobService(tmp_path, runner=StubRunner())
+    job = _job()
+    service.submit_job(job)
+    directory = service.artifact_root / job.job_id / "checkpoints"
+    directory.mkdir(parents=True)
+    records = []
+    for name in names:
+        path = directory / name
+        path.write_bytes(b"artifact")
+        records.append(
+            {"remote_path": f"/workspace/artifacts/checkpoints/{name}", "local_path": str(path)}
+        )
+    service.store.update(replace(service.store.get_status(job.job_id), artifacts=records))
+    if expected is None:
+        with pytest.raises(CloudArtifactError, match="no persisted checkpoint"):
+            service.resume_job(job.job_id)
+        assert len(service.runner.submitted) == 1
+        return
+    service.resume_job(job.job_id)
+    submitted = service.runner.submitted[-1]
+    assert submitted.resume_from == f"/workspace/checkpoints/resume/{expected}"
+    assert "/workspace/artifacts/checkpoints/best.pt" in {f.remote_path for f in submitted.files}
+
+
 def test_persisted_manifest_cannot_return_files_outside_job_directory(tmp_path: Path) -> None:
     service = CloudJobService(tmp_path, runner=StubRunner())
     job = _job()
