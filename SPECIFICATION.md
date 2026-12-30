@@ -334,8 +334,11 @@ messages, optional stages, and details. Commands with `--json` provide
 machine-readable output. Exit code 0 indicates success, 1 indicates a validation
 or runtime failure, and 2 indicates command-line usage error.
 
-PyTorch resume restores model, optimizer, scheduler, RNG, epoch, and step state
-through the core engine and runs additional epochs. Native scikit-learn
+PyTorch version 2 periodic checkpoints and `final.pt` preserve model, optimizer,
+scheduler, global and DataLoader RNGs, early stopping, epoch and step at the same
+epoch boundary. Resume runs up to the configured additional epochs. `best.pt`
+is for inference. Version 1 resume warns and reports `legacy_approximate`.
+See [resume semantics](docs/training.md#resuming-pytorch-training). Native scikit-learn
 estimators do not support incremental fitting; resume restores the estimator and
 performs a persisted evaluation instead. The CLI evaluation service currently
 supports classification metrics; regression remains available through the Python

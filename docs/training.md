@@ -143,6 +143,48 @@ Each checkpoint contains:
 - inferred `model_params`, `input_dim`, `num_classes`, and `in_channels` for
   reconstructing built-in PyTorch architectures.
 
+### Resuming PyTorch training
+
+Version 2 saves `final.pt` and periodic checkpoints after validation, the
+scheduler step and the early-stopping update. They carry `checkpoint_kind: resume`.
+Their model weights match the optimizer and scheduler at that epoch. In addition
+to the global RNGs, `training_state` holds the training DataLoader generator and
+the early-stopping policy, best score and epoch, patience counter, stop flag and
+best weights. This allows a later run to restore a best model from an earlier run.
+
+When early stopping finds an improvement it also writes `best.pt` for inference.
+Use that file for evaluation or export of the best weights. It cannot resume
+training. With `restore_best_weights=True` the returned model and the service's
+immediate evaluation use the best weights. Evaluating `final.pt` reads the last
+training weights, which can give different metrics.
+
+```python
+from trainkit.training import TrainingEngine
+from trainkit.training.checkpoints import load_checkpoint
+
+saved = load_checkpoint("artifacts/mlp/final.pt", trusted=True)
+engine = TrainingEngine(
+    config=saved["config"],
+    epochs=2,
+    checkpoint_dir="artifacts/continued",
+    log_file="artifacts/continued/training_log.jsonl",
+)
+result = engine.train(X_train, y_train, validation_data=(X_valid, y_valid), resume_payload=saved)
+```
+
+Use the same ordered data, model, training settings and runtime. `epochs` is
+the additional budget. A checkpoint that already triggered early stopping runs
+zero further epochs. For cosine scheduling, set the same explicit `T_max` for
+both paths; its default depends on the initial epoch budget. The CPU regression
+uses `num_workers=0`, dropout, Adam and StepLR. It checks exact sample order
+and compares losses and tensors with `rtol=1e-6`, `atol=1e-7` after a process
+restart. Avoid callbacks that change RNG state during logging or checkpointing.
+
+Version 1 checkpoints remain usable for evaluation. Resuming one issues a
+warning and reports `resume_mode=legacy_approximate` because loader and
+early-stopping state are unavailable. Version 2 reports `epoch_boundary` and
+rejects missing resume state.
+
 ### Checkpoint trust boundary
 
 Only restore checkpoints you produced and kept in a private local workspace.

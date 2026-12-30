@@ -25,9 +25,11 @@ jobs:
         run: pytest
       - name: Install CPU PyTorch for checkpoint regression tests
         run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - name: PyTorch checkpoint evaluation regression tests
+      - name: PyTorch checkpoint evaluation and resume regression tests
         run: >-
           pytest tests/integration/test_checkpoint_evaluation.py
+          tests/integration/test_pytorch_resume.py
+          tests/e2e/test_official_cli.py::test_pytorch_resume_continues_from_checkpoint
           tests/e2e/test_official_cli.py::test_pytorch_evaluate_from_checkpoint
 
   frontend:

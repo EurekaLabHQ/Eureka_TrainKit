@@ -11,7 +11,7 @@ from ..core.interfaces import TrainingEvent, TrainingResult
 from .callbacks import EarlyStopping, TrainingCallback
 from .checkpoints import CheckpointManager, _json_safe
 from .config import TrainingEngineConfig
-from .errors import TrainingError
+from .errors import CheckpointError, TrainingError
 
 EventListener = Callable[[TrainingEvent], None]
 
@@ -83,6 +83,18 @@ class TrainingRun:
             log_path = Path(directory) / "training_log.jsonl"
         self.logger = TrainingLogger(log_path)
 
+    def restore_early_stopping(self, state: Mapping[str, Any] | None) -> None:
+        if (state is None) != (self.early_stopping is None):
+            raise CheckpointError("Early stopping must be configured as in the checkpoint")
+        if state is not None and self.early_stopping is not None:
+            if not isinstance(state, Mapping) or state.get("best_state_dict") is None:
+                raise CheckpointError("Missing early-stopping best weights")
+            try:
+                self.early_stopping.load_state_dict(state)
+            except (KeyError, ValueError, TypeError) as exc:
+                raise CheckpointError(f"Invalid early-stopping state: {exc}") from exc
+            self.stop_training = self.early_stopping.should_stop
+
     def emit(
         self,
         event_type: str,
@@ -134,6 +146,7 @@ class TrainingRun:
         step: int,
         optimizer: Any = None,
         scheduler: Any = None,
+        loader_generator: Any = None,
         metrics: Mapping[str, Any] | None = None,
         filename: str | None = None,
     ) -> Path | None:
@@ -148,6 +161,8 @@ class TrainingRun:
             step=step,
             optimizer=optimizer,
             scheduler=scheduler,
+            loader_generator=loader_generator,
+            early_stopping=self.early_stopping,
             metrics=metrics,
             filename=filename,
         )

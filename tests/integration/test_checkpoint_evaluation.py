@@ -51,6 +51,45 @@ def test_mlp_evaluation_after_restart(tmp_path: Path) -> None:
         torch.testing.assert_close(restored.training.model.state_dict()[name], value)
 
 
+def test_service_resume_keeps_best_weights_from_previous_run(tmp_path: Path) -> None:
+    torch = pytest.importorskip("torch")
+    service = TrainKitService(tmp_path)
+    config = _config("mlp", {"hidden_dims": [5]})
+    config.training.epochs = 2
+    config.training.hyperparameters["early_stopping"] = {"patience": 2, "min_delta": 100}
+    first = service.start(config)
+    restored = TrainKitService(tmp_path).resume(first.experiment_id)
+    assert restored.training.epochs == 3 and restored.training.early_stopped
+    assert restored.training.metadata["best_epoch"] == 1
+    best = service.evaluate(
+        first.experiment_id, checkpoint_name="best.pt", checkpoint_run_id=first.run_id
+    )
+    torch.testing.assert_close(
+        restored.training.model.state_dict(), best.training.model.state_dict()
+    )
+    assert restored.evaluation.metrics == best.evaluation.metrics
+
+
+def test_v1_pytorch_evaluates_and_warns_on_approximate_resume(tmp_path: Path) -> None:
+    torch = pytest.importorskip("torch")
+    service = TrainKitService(tmp_path)
+    first = service.start(_config("mlp", {"hidden_dims": [5]}))
+    _, path = service._checkpoint_path(first.experiment_id, "final.pt")
+    payload = load_checkpoint(path, trusted=True)
+    payload["format_version"] = 1
+    del payload["training_state"], payload["checkpoint_kind"]
+    torch.save(payload, path)
+    restarted = TrainKitService(tmp_path)
+    evaluated = restarted.evaluate(first.experiment_id)
+    torch.testing.assert_close(
+        evaluated.training.model.state_dict(), first.training.model.state_dict()
+    )
+    with pytest.warns(RuntimeWarning, match="resume is approximate"):
+        resumed = restarted.resume(first.experiment_id)
+    assert resumed.training.metadata["resume_mode"] == "legacy_approximate"
+    assert resumed.training.epochs == 2
+
+
 @pytest.mark.parametrize("source", ["memory", "csv"])
 def test_resume_keeps_both_final_checkpoints_after_restart(tmp_path: Path, source: str) -> None:
     torch = pytest.importorskip("torch")

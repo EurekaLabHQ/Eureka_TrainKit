@@ -415,6 +415,7 @@ def resume_training(
                     "experiment_id": outcome.experiment_id,
                     "run_id": outcome.run_id,
                     "resumed_from": outcome.resumed_from,
+                    "resume_mode": outcome.training.metadata.get("resume_mode"),
                     "metrics": outcome.metrics,
                 }
             )

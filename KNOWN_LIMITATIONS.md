@@ -1,6 +1,6 @@
 # Eureka TrainKit v0.1.0 Known Limitations
 
-Original audit: 2026-12-26 (UTC). Status updated: 2026-12-27 (UTC).
+Original audit: 2026-12-26 (UTC). Status updated: 2026-12-30 (UTC).
 
 [Main CI run 52071617593](https://github.com/EurekaLabHQ/Eureka_TrainKit/actions/runs/52071617593)
 passed. The [test report](TEST_REPORT.md) separates current results from the
@@ -18,7 +18,7 @@ unfinished. See [TEST_REPORT.md](TEST_REPORT.md) for commands and reproductions 
 | BCE loss | Default two-class MLP output is incompatible with `binary_cross_entropy`. | Training fails unless a special one-output configuration is supplied; validate and test the supported configuration. |
 | CNN service input | The record encoder emits flat vectors, while the CNN trainer expects shaped image tensors or a square flat width. | CNN through CLI/API record workflows can fail even though it is listed by `model list`. Provide an image pipeline or reject it explicitly. |
 | Device propagation | `TrainingConfig.device` is not copied by `TrainingEngineConfig.from_value`. | Python API users can silently train on CPU after requesting another device. |
-| Resume reproducibility | DataLoader generator state and early-stopping state are not restored. | Resumed PyTorch training is not equivalent to an uninterrupted run. |
+| Legacy PyTorch resume | Version 1 lacks loader and early-stopping state and may pair best weights with later optimizer state. | Evaluation remains available. Resume warns and reports `legacy_approximate`. |
 | Legacy checkpoint history | Migration preserves surviving associations. | Rows overwritten before migration cannot be reconstructed. |
 | Legacy dataset reproducibility | Local classifier restore requires a uniquely associated dataset, saved copy or inline records, encoder and matching split checksum. | Ambiguous or unverifiable history requires a new experiment. Preserve the workspace database and artifacts together. |
 | LLM output directories | Adapter and checkpoint directories are shared across runs with the same configuration. | A second real run can fail with `llm_adapter_output_exists`; checkpoint rotation can affect another run. Namespace outputs per run. |
@@ -37,6 +37,10 @@ unfinished. See [TEST_REPORT.md](TEST_REPORT.md) for commands and reproductions 
 - PyTorch checkpoint evaluation is regression-tested on CPU for MLP via the
   service and CLI, and CNN via the training engine and checkpoint restoration.
   The record-based CNN input limitation above still applies.
+- Version 2 PyTorch resume is tested at complete epoch boundaries with fixed
+  data and settings, deterministic CPU operations and `num_workers=0`. Mid-epoch
+  recovery, worker RNGs, and custom callback state are outside this scope.
+  Results can differ across hardware, PyTorch versions and nondeterministic kernels.
 - PyTorch MLP/CNN support has been exercised on CPU with synthetic arrays. It has
   not been validated for every input shape, image format, loss, optimizer,
   scheduler, or accelerator combination.
@@ -118,7 +122,8 @@ unfinished. See [TEST_REPORT.md](TEST_REPORT.md) for commands and reproductions 
   dependency-light core packaging goal.
 - The general CI test step installs `dev,api,classic`. A dedicated CPU PyTorch
   step installs `torch` and tests checkpoint evaluation (MLP through the service
-  and CLI, CNN through training-engine restoration). Other `dl` paths, hardware
+  and CLI, CNN through training-engine restoration) and CPU resume across a
+  process restart. Other `dl` paths, hardware
   accelerators, and `llm` backends remain skipped or untested in CI.
 - Ruff lint and formatting passed. The [collator test](tests/unit/test_llm.py#L316)
   now skips when torch is absent. CI does not exercise that test with torch installed.

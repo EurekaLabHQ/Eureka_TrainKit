@@ -17,7 +17,7 @@ from ..core.interfaces import (
 )
 from ..models.common import unique_values
 from ..models.pytorch import require_torch
-from .checkpoints import restore_random_state, restore_torch_checkpoint
+from .checkpoints import restore_loader_state, restore_random_state, restore_torch_checkpoint
 from .config import TrainingEngineConfig
 from .errors import TrainingError
 from .runtime import EventListener, TrainingRun
@@ -304,9 +304,19 @@ class PyTorchTrainer:
                 else None
             )
             dataset = torch.utils.data.TensorDataset(x_train, y_train)
-            generator = None
-            if self.config.random_state is not None and resume_payload is None:
-                generator = torch.Generator().manual_seed(self.config.random_state)
+            generator = torch.Generator()
+            if self.config.random_state is None:
+                generator.seed()
+            else:
+                generator.manual_seed(self.config.random_state)
+            resume_mode = None
+            if resume_payload is not None:
+                state = restore_loader_state(resume_payload, generator, self.config)
+                if state is not None:
+                    self.run.restore_early_stopping(state["early_stopping"])
+                    resume_mode = "epoch_boundary"
+                else:
+                    resume_mode = "legacy_approximate"
             loader = torch.utils.data.DataLoader(
                 dataset,
                 batch_size=self.config.batch_size,
@@ -343,6 +353,7 @@ class PyTorchTrainer:
                     "framework": "pytorch",
                     "model_type": model_type,
                     "classes": classes,
+                    "resume_mode": resume_mode,
                     **hardware_details,
                 },
                 hook="on_train_begin",
@@ -424,8 +435,6 @@ class PyTorchTrainer:
                             model_type=model_type,
                             epoch=epoch,
                             step=global_step,
-                            optimizer=optimizer,
-                            scheduler=scheduler,
                             metrics=metrics,
                             filename="best.pt",
                         )
@@ -438,30 +447,27 @@ class PyTorchTrainer:
                             metrics=metrics,
                             details={"best_epoch": self.run.early_stopping.best_epoch},
                         )
-                if (
-                    self.config.checkpoint_dir is not None
-                    or self.run.checkpoint_manager is not None
-                ):
-                    if epoch % self.config.checkpoint_every == 0:
-                        self.run.checkpoint(
-                            model,
-                            framework="pytorch",
-                            model_type=model_type,
-                            epoch=epoch,
-                            step=global_step,
-                            optimizer=optimizer,
-                            scheduler=scheduler,
-                            metrics=metrics,
-                        )
+                if epoch % self.config.checkpoint_every == 0:
+                    self.run.checkpoint(
+                        model,
+                        framework="pytorch",
+                        model_type=model_type,
+                        epoch=epoch,
+                        step=global_step,
+                        optimizer=optimizer,
+                        scheduler=scheduler,
+                        loader_generator=generator,
+                        metrics=metrics,
+                    )
                 if self.run.stop_training:
                     break
 
-            if (
-                self.run.early_stopping is not None
-                and self.run.early_stopping.config.restore_best_weights
-            ):
-                self.run.early_stopping.restore_best_weights(model)
-            final_metrics = self.run.history[-1] if self.run.history else {}
+            # Save the weights that match the optimizer before restoring inference weights.
+            final_metrics = (
+                self.run.history[-1]
+                if self.run.history
+                else (resume_payload or {}).get("metrics", {})
+            )
             self.run.checkpoint(
                 model,
                 framework="pytorch",
@@ -470,9 +476,15 @@ class PyTorchTrainer:
                 step=global_step,
                 optimizer=optimizer,
                 scheduler=scheduler,
+                loader_generator=generator,
                 metrics=final_metrics,
                 filename="final.pt",
             )
+            if (
+                self.run.early_stopping is not None
+                and self.run.early_stopping.config.restore_best_weights
+            ):
+                self.run.early_stopping.restore_best_weights(model)
             self.run.emit(
                 "train_completed",
                 epoch=completed_epochs,
@@ -504,6 +516,7 @@ class PyTorchTrainer:
                     else completed_epochs,
                     "device": device,
                     "resumed": resume_payload is not None,
+                    "resume_mode": resume_mode,
                     "resumed_from_epoch": start_epoch if resume_payload is not None else None,
                     "resumed_from_step": int(resume_payload.get("step", 0))
                     if resume_payload is not None

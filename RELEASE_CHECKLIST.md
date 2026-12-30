@@ -24,7 +24,8 @@ clearance criteria are retained below for traceability.
 | RB-04 | Run-scoped associations and artifact copies. [Migration tests](tests/integration/test_experiment_history.py) cover legacy rows; [CPU tests](tests/integration/test_checkpoint_evaluation.py) cover resume, restart and historical selection. |
 | RB-05 | Local classifiers reuse verified splits and the saved encoder. [Snapshot tests](tests/integration/test_dataset_snapshots.py) cover changed/deleted CSVs, inline records, corruption and legacy migration. [CPU tests](tests/integration/test_checkpoint_evaluation.py) verify lineage across resume and historical evaluation. |
 | RB-02 | **Open.** Default BCE remains unresolved. |
-| RB-09, RB-11, RB-12, RB-13 | **Open.** LLM validation and output isolation, record-based CNN input, reproducible resume and device propagation still require clearance. |
+| RB-12 | Addressed for deterministic CPU training at epoch boundaries (`num_workers=0`). [Resume tests](tests/integration/test_pytorch_resume.py) compare four epochs with two plus two across a fresh Python process, including shuffle order, losses, parameters, optimizer, scheduler and early stopping. [Service tests](tests/integration/test_checkpoint_evaluation.py) cover version 1 compatibility. |
+| RB-09, RB-11, RB-13 | **Open.** LLM validation and output isolation, record-based CNN input and device propagation still require clearance. |
 
 Physical accelerator compatibility remains unverified. The conditions at the end
 of this checklist still apply.

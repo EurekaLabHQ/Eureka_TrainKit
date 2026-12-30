@@ -233,9 +233,13 @@ def test_pytorch_resume_continues_from_checkpoint(workspace: Path, tmp_path: Pat
     resumed = runner.invoke(app, ["train", "resume", experiment_id])
     assert resumed.exit_code == 0, resumed.stderr
     assert "epoch 2" in resumed.stdout
+    assert "Resume mode: epoch_boundary" in resumed.stdout
     details = ExperimentManager(workspace).get_details(experiment_id)
     assert details["status"] == "completed"
     assert len(details["runs"]) == 2
+    continued = runner.invoke(app, ["train", "resume", experiment_id, "--json"])
+    assert continued.exit_code == 0, continued.stderr
+    assert json.loads(continued.stdout)["resume_mode"] == "epoch_boundary"
 
 
 def test_pytorch_evaluate_from_checkpoint(workspace: Path, tmp_path: Path) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Mapping
 from typing import Any
 
 from ..core.interfaces import TrainingEvent
@@ -68,6 +69,26 @@ class EarlyStopping(TrainingCallback):
     @property
     def patience(self) -> int:
         return self.config.patience
+
+    def state_dict(self) -> dict[str, Any]:
+        """Include the best weights even when they came from an earlier run."""
+        return {
+            "config": self.config.model_dump(),
+            "best_score": self.best_score,
+            "best_epoch": self.best_epoch,
+            "num_bad_epochs": self.num_bad_epochs,
+            "should_stop": self.should_stop,
+            "best_state_dict": self._best_state,
+        }
+
+    def load_state_dict(self, state: Mapping[str, Any]) -> None:
+        if state["config"] != self.config.model_dump():
+            raise ValueError("Early-stopping configuration differs from the checkpoint")
+        self.best_score = state["best_score"]
+        self.best_epoch = state["best_epoch"]
+        self.num_bad_epochs = state["num_bad_epochs"]
+        self.should_stop = self.stop_training = state["should_stop"]
+        self._best_state = copy.deepcopy(state["best_state_dict"])
 
     def _score(self, metrics: dict[str, Any]) -> float:
         monitor = self.config.monitor
